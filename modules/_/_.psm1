@@ -117,7 +117,7 @@ function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch
 }
 
 function __choose_item ($items, $property = "name", [switch]$substringLeft) {
-    ___start __choise_item
+    ___start __choose_item
     ___debug "items:$items"
     ___debug "property:$property"
     Write-Host "│  INDEX  │  ITEM" -ForegroundColor DarkGray

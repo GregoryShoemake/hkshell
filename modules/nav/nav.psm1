@@ -166,7 +166,7 @@ Function Get-RegistryKeyPropertiesAndValues
     [string]$path)
 
     Push-Location
-    Set-Location -Path $path
+    Set-Location -Path "$($path)"
     Get-Item . | Select-Object -ExpandProperty property | ForEach-Object {
         $value = (Get-ItemProperty -Path .).$_
         $hash = @{Value="$value"; Name="$_"}
@@ -793,17 +793,17 @@ function Invoke-Go {
 
     if($swap) {
 	if("$pwd" -eq "$global:PWDRightSplit") {
-	    Set-Location $global:PWDLeftSplit
+	    Set-Location "$($global:PWDLeftSplit)"
 	} else {
-	    Set-Location $global:PWDRightSplit
+	    Set-Location "$($global:PWDRightSplit)"
 	}
     } elseif($focus -ne "") {
         switch ($Focus) {
             { __match $_.ToLower() "r(ight)?" } { 
-                Set-Location $global:PWDRightSplit
+                Set-Location "$($global:PWDRightSplit)"
             }
             { __match $_.ToLower() "l(eft)?" } { 
-                Set-Location $global:PWDLeftSplit
+                Set-Location "$($global:PWDLeftSplit)"
             }
             Default {
                Write-Host "!_Invalid input:  $_  ... Expected l(eft) or r(ight)_____!`n`n$_`n" -ForegroundColor Red
@@ -1023,7 +1023,7 @@ function Invoke-Go {
             $global:history = @{ $global:history_index = $global:last }
         }
 
-	Set-Location $in
+	Set-Location "$($in)"
 
         if(!$global:history_navigating) {
             $global:history_index += 1
@@ -1041,7 +1041,7 @@ function Invoke-Go {
     } elseif ($C) {
 	try {
 	    New-Item $in -ItemType Directory -Force -ErrorAction Stop
-            Set-Location $in -ErrorAction Stop
+            Set-Location "$($in)" -ErrorAction Stop
             Show-Directories -D:$D -Tree:$Tree
             if($null -ne $global:project){
                 if($null -eq $global:project.LastDirectory) {
@@ -1064,6 +1064,10 @@ function Invoke-Go {
 
 	foreach ($s in $global:shortcuts) {
 	    ___debug "Checking shortcut: $s ~? $in"
+                if(!(Test-Path "$($s)")) {
+                    Write-Host "`n!_   $s   __ LISTED SHORTCUT DOES NOT EXIST __!`n`n$_`n" -ForegroundColor Yellow
+                    continue
+                }
 		$in_regex = __stringify_regex $in
 		if ($s -match $in_regex) {
 
@@ -1079,7 +1083,7 @@ function Invoke-Go {
 	    if($arr.length -eq 1) { $i = 0 }
 	    elseif ($arr.length -gt 1) {
 		Write-Host "`nMultiple matches found:"
-                $i = __choose_item $arr $null 
+                $i = __choose_item $arr $null -substringLeft
 	    }
 	    ___debug " -> $($arr[$i])"
 	    $null = Invoke-Go $arr[$i] -C:$C -A:$A -Tree:$Tree -PassThru
@@ -1089,7 +1093,7 @@ function Invoke-Go {
 	    return ___return
 	}
 
-        if($in -match "^([0-9]+|f)?([a-zA-Z]+)?"){ 
+        if($in -match "^([0-9]+|f)?([a-zA-Z]+)?" -and $in.length -le 2){ 
             if($in -match "^f$"){$in = 0} 
             elseif($in -match "[a-zA-Z]+"){ 
                 if($in -notmatch "[0-9]+|f") {
@@ -1124,12 +1128,7 @@ function Invoke-Go {
             }
             return ___return
         }
-
-
-    }
-
-    else {
-        Write-Host Path: $in :does not exist -ForegroundColor Red
+        Write-Host "Path :  '$in'  : does not exist in this context" -ForegroundColor Red
     }
     ___end
 }
@@ -1212,7 +1211,7 @@ function Get-Path {
 
     if($($null -eq $a_) -or $("$a_" -eq "")) {
         $items = Get-ChildItem -Path "$PWD" -Force | Where-Object { $_.PSIsContainer }
-        $index = __choose_item $items
+        $index = __choose_item $items -substringLeft
         $a_ = $items[$index].FullName
     }
 
@@ -1241,7 +1240,7 @@ function Get-Path {
     $doesExist = Test-Path $a_
 
     if($exists) { return ___return $doesExist }
-    if($notexists) { return ___return !$doesExist }
+    if($notexists) { return ___return $(!$doesExist) }
 
     $l_ = "$(Get-Location)"
     ___Debug "l_:$PWD"
