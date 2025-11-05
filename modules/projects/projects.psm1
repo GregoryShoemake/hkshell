@@ -405,9 +405,9 @@ function Start-Edit ($item,[switch]$find, [switch]$quick, [switch]$last, [switch
                 $path = $path[$(__choose_item $path -property fullname -substringLeft)]            
             }
         }
-        $path = Get-Path $path
+        $path = Get-Path $path -dos
     } else {
-        $path = Get-Path $item
+        $path = Get-Path $item -dos
     }
 
     ___debug "path(after find):$path"

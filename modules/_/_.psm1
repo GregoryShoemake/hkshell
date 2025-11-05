@@ -86,8 +86,6 @@ function ___debug ([string]$message, [string]$color = "Cyan") {
 function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch]$substringLeft) {
     ___start __pad
     ___debug "string:[$string]"
-    $tmp___pad = $global:_debug_
-    $global:_debug_ = $false
     ___debug "length:$length"
     ___debug "left:$left"
     if($string.Trim() -eq "") {
@@ -99,6 +97,13 @@ function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch
     if($null -eq $length) { $length = $string.length }
     $diff = $length - $string.length
     ___debug "difference:$diff"
+    if($diff -eq 0) {
+        ___debug "return: $res"
+        ___end
+        return $res
+    } elseif ($diff -gt 0) {
+        $substringLeft = $false
+    }
     $pad = ""
     foreach ($i in $(1..$diff)) { $pad += $padChar }
     ___debug "pad:$pad | pad length: $($pad.length)"
@@ -110,7 +115,6 @@ function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch
     } else {
         $res = $string.substring(0,$length)
     }
-    $global:_debug_ = $tmp___pad
     ___debug "return: $res"
     ___end
     return $res
