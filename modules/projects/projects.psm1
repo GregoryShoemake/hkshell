@@ -211,6 +211,12 @@ function Format-ProjectConfigurationString {
     }
     return '@{' + ($stringBuilder -join ";") + ' }'
 }
+function Invoke-PushProjectConfiguration {
+    $name = $project.Name
+    $global:project.LastedUpdated = "$(Get-Date)"
+    Set-Content -Path $(Get-Item "$global:projectsPath/$name/project.cfg" -Force).FullName -Value "$(Format-ProjectConfigurationString)"
+}
+New-Alias -Name prjcfg -Value Invoke-PushProjectConfiguration -Scope Global -Force -ErrorAction SilentlyContinue
 function Exit-Project {
     $null = importhks nav
     if($null -eq $global:project) {
@@ -220,11 +226,9 @@ No project is currently loaded
         return
     }
     Use-Scope Instance Invoke-Persist [boolean] EndProject = True
-    $name = $project.Name
     Set-Location $(Get-Path $global:project.Path)
     $global:project.GitExitAction = __default $global:project.GitExitAction "prompt"
-    $global:project.LastedUpdated = "$(Get-Date)"
-    Set-Content -Path $(Get-Item "$global:projectsPath/$name/project.cfg" -Force).FullName -Value "$(Format-ProjectConfigurationString)"
+    Invoke-PushProjectConfiguration
     git diff
     switch ($global:project.GitExitAction) {
         {$_.toLower() -match "^(prompt|ask|request)$" }{ 
