@@ -31,17 +31,23 @@ function Open-SSHConnection ($target, $user) {
             }
         }
         Default {
-            $cons = persist $target
-            $cons = $cons -split "::"
+            $consString = persist [string] $target
+            $cons = $consString -split "::"
             $userOr = $user
             r_debug "Possible connections for: $target | `n$($cons)" Blue 
             foreach ($con in $cons) {
+                r_debug " * testing: $con" Blue 
                 $spl = $con -split ":"
                 $ip = $spl[0]
                 if ($null -ne $userOr) {
                     if($spl[1] -ne $userOr) { continue }
                 }
+                r_debug " * testing: $($spl[1])@$($spl[0])" Blue 
                 $user = $spl[1]
+                if($null -eq $user) {
+                    Write-Host "!_No user found for connection at $ip _____!`n`n$_`n" -ForegroundColor Red
+                    continue
+                }
                 if($spl.length -eq 3) { $key = $spl[2] }
 
                 if (($null -ne $ip) -and ($ip -match "([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})")) {

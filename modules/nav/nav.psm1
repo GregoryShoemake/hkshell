@@ -105,6 +105,30 @@ function Test-IsSymLink ($InputObject) {
 
 }
 
+function Set-ExtensionLowercase {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+
+    $dir  = [System.IO.Path]::GetDirectoryName($Path)
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($Path)
+    $ext  = [System.IO.Path]::GetExtension($Path)
+
+    if ([string]::IsNullOrEmpty($ext)) {
+        # No extension, just return original
+        return $Path
+    }
+
+    $newName = $name + $ext.ToLowerInvariant()
+
+    if ([string]::IsNullOrEmpty($dir)) {
+        return $newName
+    } else {
+        return [System.IO.Path]::Combine($dir, $newName)
+    }
+}
+
 function Test-Access($Path)
 {
     try
@@ -1181,7 +1205,7 @@ function Get-DosPath {
         }
 
         # Return the short path
-        return $shortPath.ToString()
+        return $(Set-ExtensionLowercase($shortPath.ToString())).replace("\\", "/")
     }
     catch {
         Write-Error $_.Exception.Message
@@ -1205,7 +1229,7 @@ function Get-Path {
         $a_
     )
 
-    if($dosFormat) {
+    if($dosFormat -and $(__IsWindows)) {
         return Get-DosPath $(Get-Path -exists:$exists -notexists:$notexists -clip:$clip -ignoreSymlink:$ignoreSymlink -a $a_)
     }
 

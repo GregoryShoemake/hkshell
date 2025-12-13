@@ -384,6 +384,7 @@ New-Alias -name igit -Value Invoke-Git -Scope Global -Force
 function Start-Edit ($item,[switch]$find, [switch]$quick, [switch]$last, [switch]$leftSplit, [switch]$rightSplit) {
     ___start Start-Edit
     ___debug "item:$item"
+    ___debug "find:$find"
     ___debug "last:$last"
     ___debug "initial:leftSplit:$leftSplit"
     ___debug "initial:rightSplit:$rightSplit"
@@ -405,9 +406,9 @@ function Start-Edit ($item,[switch]$find, [switch]$quick, [switch]$last, [switch
                 $path = $path[$(__choose_item $path -property fullname -substringLeft)]            
             }
         }
-        $path = Get-Path $path -dos
-    } else {
-        $path = Get-Path $item -dos
+        $path = Get-Path $path -dos:$($path -match " ")
+    } elseif($null -ne $item) {
+        $path = Get-Path $item -dos:$($item.fullname -match " ")
     }
 
     ___debug "path(after find):$path"
@@ -442,6 +443,8 @@ function Start-Edit ($item,[switch]$find, [switch]$quick, [switch]$last, [switch
     if($pop) {
         Pop-Location
     }
+
+    ___debug "opening .$path. with .$($global:editor)."
 
     Invoke-Expression "$global:editor $path"
     ___end
