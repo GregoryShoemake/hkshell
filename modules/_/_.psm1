@@ -99,7 +99,7 @@ function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch
     if($diff -eq 0) {
         ___debug "return: $res"
         ___end
-        return $res
+        return $string 
     } elseif ($diff -gt 0) {
         $substringLeft = $false
     }
