@@ -26,8 +26,8 @@ function ___reset {
     $global:_fns_ = $null
 }
 
-function ___start {
 	if($null -eq $global:_fns_) { $global:_fns_ = @() } 
+        function ___start {
 	$global:_fns_ += "$args"
 	if($global:_debug_) {
 	    Write-Host ""
@@ -62,8 +62,8 @@ function ___end {
 
 function ___return  {
     if($global:_debug_) {
-	Write-Host ""
 	Write-Host "return ___return >_ $($global:_fns_[($global:_fns_.Count - 1)]) -> $(Out-String -InputObject $args)" -ForegroundColor Yellow -BackgroundColor Black
+            Write-Host ""
     }
     ___end
     return $args
@@ -76,7 +76,6 @@ function ___debug ([string]$message, [string]$color = "Cyan") {
 	Write-Host "DEBUG >_ $fn \\ $message" -ForegroundColor $color
     }
 }
-
 
 
 <#
@@ -109,11 +108,8 @@ function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch
     ___debug "pad:$pad | pad length: $($pad.length)"
     if($left) { $string = $pad + $string } else { $string = $string + $pad }
     if($substringLeft) {
-        if($string.Length -gt $length) {
-            $res = $string.substring($($string.Length - $length), $length)
-        }
+        $res = $string.substring([Math]::Abs($diff),$length)
     } else {
-        $res = $string.substring(0,$length)
     }
     ___debug "return: $res"
     ___end
