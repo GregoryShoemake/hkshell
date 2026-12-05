@@ -108,8 +108,9 @@ function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch
     ___debug "pad:$pad | pad length: $($pad.length)"
     if($left) { $string = $pad + $string } else { $string = $string + $pad }
     if($substringLeft) {
-        $res = $string.substring([Math]::Abs($diff),$length)
+        $res = $string.substring([Math]::Abs($diff), $length)
     } else {
+        $res = $string.substring(0,$length)
     }
     ___debug "return: $res"
     ___end
