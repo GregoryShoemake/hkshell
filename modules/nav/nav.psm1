@@ -189,6 +189,8 @@ Function Get-RegistryKeyPropertiesAndValues
     [Parameter(Mandatory=$true)]
     [string]$path)
 
+    $path = Get-Path $path
+
     Push-Location
     Set-Location -Path "$($path)"
     Get-Item . | Select-Object -ExpandProperty property | ForEach-Object {
@@ -198,7 +200,7 @@ Function Get-RegistryKeyPropertiesAndValues
     }
     Pop-Location
 } #end function Get-RegistryKeyPropertiesAndValues
-
+New-Alias -Name rreg -Value Get-RegistryKeyPropertiesAndValues -Scope Global -Force -ErrorAction SilentlyContinue
 
 
 function n_convert_index ($index) {

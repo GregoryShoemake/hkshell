@@ -12,9 +12,11 @@ param (
 #These functions allow this module to be completely independent of other modules, but still have 
 #the legibility desired
 
-$global:userRoot = if(__isWindows) {
+$global:userRoot = if(__isWindows)
+{
     "C:/Users/$ENV:USERNAME"
-} elseif(__isLinux) {
+} elseif(__isLinux)
+{
     "/home/$(whoami)"
 }
 
@@ -24,87 +26,122 @@ $userDir = "$userRoot/.hkshell/persist"
 
 ___debug "$userDir"
 
-if(!(Test-Path $userDir)) { mkdir $userDir }
+if(!(Test-Path $userDir))
+{ mkdir $userDir 
+}
 
 Import-HKShell cast | Out-Null
 
-function p_debug ($message, $messageColor, $meta) {
-    if (!$global:_debug_) { return }
-    if ($null -eq $messageColor) { $messageColor = "DarkYellow" }
+function p_debug ($message, $messageColor, $meta)
+{
+    if (!$global:_debug_)
+    { return 
+    }
+    if ($null -eq $messageColor)
+    { $messageColor = "DarkYellow" 
+    }
     Write-Host "    \\ $message" -ForegroundColor $messageColor
-    if ($null -ne $meta) {
+    if ($null -ne $meta)
+    {
         write-Host -NoNewline  " #$meta " -ForegroundColor Yellow
     }
 }
-function p_debug_function ($function, $messageColor, $meta) {
-    if (!$global:_debug_) { return }
-    if ($null -eq $messageColor) { $messageColor = "Yellow" }
+function p_debug_function ($function, $messageColor, $meta)
+{
+    if (!$global:_debug_)
+    { return 
+    }
+    if ($null -eq $messageColor)
+    { $messageColor = "Yellow" 
+    }
     Write-Host ">_ $function" -ForegroundColor $messageColor
-    if ($null -ne $meta) {
+    if ($null -ne $meta)
+    {
         write-Host -NoNewline " #$meta " -ForegroundColor Yellow
     }
 }
-function p_debug_return {
-    if (!$global:_debug_) { return }
+function p_debug_return
+{
+    if (!$global:_debug_)
+    { return 
+    }
     Write-Host "#return# $($args -join " ")" -ForegroundColor Black -BackgroundColor DarkGray
     return
 }
-function p_default ($variable, $value) {
+function p_default ($variable, $value)
+{
     p_debug_function "e_default"
-    if ($null -eq $variable) { 
+    if ($null -eq $variable)
+    { 
         p_debug_return variable is null
         return $value 
     }
-    switch ($variable.GetType().name) {
-        String { 
-            if($variable -eq "") {
+    switch ($variable.GetType().name)
+    {
+        String
+        { 
+            if($variable -eq "")
+            {
                 p_debug_return
                 return $value
-            } else {
+            } else
+            {
                 p_debug_return
                 return $variable
             }
         }
     }
 }
-function p_hash_to_string {
+function p_hash_to_string
+{
     [CmdletBinding()]
     param(
         [Parameter(Mandatory, Position = 0, ValueFromPipeline)]
         [HashTable[]]$HashTable
     )
-    process {
-        foreach ($item in $HashTable) {
-            foreach ($entry in $item.GetEnumerator()) {
+    process
+    {
+        foreach ($item in $HashTable)
+        {
+            foreach ($entry in $item.GetEnumerator())
+            {
                 "{0}={1}" -f $entry.Key, $entry.Value
             }
         }
     }
 }
 
-function p_elevated { 
-    if(__isLinux) {
-	return "$(whoami)" -eq "root"
-    } elseif (__isWindows) {
-	return (new-object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) 
+function p_elevated
+{ 
+    if(__isLinux)
+    {
+        return "$(whoami)" -eq "root"
+    } elseif (__isWindows)
+    {
+        return (new-object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) 
     }
 }
 
-function p_parseNumber ($numberable) {
-    if ($numberable -match "^[0-9]+(\.)?([0-9]+)?$") {
-        if ($numberable -match "^[0-9]+$") {
-            if ($numberable -le [int]::MaxValue -and $numberable -gt [int]::MinValue ) {
+function p_parseNumber ($numberable)
+{
+    if ($numberable -match "^[0-9]+(\.)?([0-9]+)?$")
+    {
+        if ($numberable -match "^[0-9]+$")
+        {
+            if ($numberable -le [int]::MaxValue -and $numberable -gt [int]::MinValue )
+            {
                 return [int] $numberable
-            }
-            else {
+            } else
+            {
                 return [long] $numberable
             }
-        }
-        else {
-            if ($numberable -le [float]::MaxValue -and $numberable -gt [float]::MinValue ) {
+        } else
+        {
+            if ($numberable -le [float]::MaxValue -and $numberable -gt [float]::MinValue )
+            {
                 return [float] $numberable
-            }
-            else {
+            } else
+            {
                 return [double] $numberable
             }
         }
@@ -112,36 +149,57 @@ function p_parseNumber ($numberable) {
     return $numberable
 }
 
-function p_getCast ([string]$line) {
+function p_getCast ([string]$line)
+{
     p_debug_function p_getCast darkyellow
-    if ($line[0] -ne "[" ) { return }
-    for ($i = 0; $i -lt $line.Length; $i++) {
+    if ($line[0] -ne "[" )
+    { return 
+    }
+    for ($i = 0; $i -lt $line.Length; $i++)
+    {
         $cast += $line[$i]
-        if ($line[$i] -eq "]") { 
+        if ($line[$i] -eq "]")
+        { 
             p_debug "cast: $cast" darkGray
             return $cast 
         }
     }
 }
 
-function p_compareVar ([string]$line, [string]$compare) {
+function p_compareVar ([string]$line, [string]$compare)
+{
     $j = 0;
-    for ($i = 0; $i -lt $line.Length; $i++) {
+    for ($i = 0; $i -lt $line.Length; $i++)
+    {
         $letter = $line[$i]
         #p_debug "line[$i]=$letter <> compare[$j]=$($compare[$j]) | await:$await"
-        if($letter -eq $await) { $await = $null; continue }
-        if($null -ne $await) { continue }
-        if($letter -eq "=") { return $compare.length -eq $j }
-        if($letter -eq "[") { $await = "]"; continue }
-        try {
-            if($letter -ne $compare[$j]) { return $false }
-        } catch { return $false }
+        if($letter -eq $await)
+        { $await = $null; continue 
+        }
+        if($null -ne $await)
+        { continue 
+        }
+        if($letter -eq "=")
+        { return $compare.length -eq $j 
+        }
+        if($letter -eq "[")
+        { $await = "]"; continue 
+        }
+        try
+        {
+            if($letter -ne $compare[$j])
+            { return $false 
+            }
+        } catch
+        { return $false 
+        }
         $j++
     }
     return $true
 }
 
-function p_getVal ($line, [switch]$array) {
+function p_getVal ($line, [switch]$array)
+{
     ___start p_getVal
     ___debug "initial:line:$line"
     ___debug "switch:array:$array"
@@ -149,32 +207,46 @@ function p_getVal ($line, [switch]$array) {
     ___debug "walking back from end of line"
     $l = $line.length
     $val = ""
-    if ($Null -eq $line) { return ___return $null }
+    if ($Null -eq $line)
+    { return ___return $null 
+    }
 
     #< magic here
     
     $recording = $false
 
-    for ($i = 1; $i -lt $line.length; $i++) {
-        if($recording) { $val += $line[$i] }
-        elseif($line[$i] -eq "=") { $recording = $true }
+    for ($i = 1; $i -lt $line.length; $i++)
+    {
+        if($recording)
+        { $val += $line[$i] 
+        } elseif($line[$i] -eq "=")
+        { $recording = $true 
+        }
     }
 
     #>
 
-    if($array){
+    if($array)
+    {
         return ___return $($val -split ":")
     }
     return ___return $val
 }
 
-function p_getLine ($content, $var) {
+function p_getLine ($content, $var)
+{
     p_debug_function p_getLine darkyellow
     $c_ = $content -split "`n"
-    foreach ($c in $c_) {
-        if ($null -eq $c) { continue }
-        if ($c.trim() -eq "") { continue }
-        if (p_compareVar $c $var) { 
+    foreach ($c in $c_)
+    {
+        if ($null -eq $c)
+        { continue 
+        }
+        if ($c.trim() -eq "")
+        { continue 
+        }
+        if (p_compareVar $c $var)
+        { 
             p_debug "line: $c" darkGray
             return $c 
         }
@@ -187,19 +259,27 @@ function p_getLine ($content, $var) {
 
 
 $arguments = $arguments -split ","
-if ($arguments -isnot [System.Array]) { $arguments = @($arguments) } # Forcing this to be an array allows simplicity later on, i.e. not having to check
+if ($arguments -isnot [System.Array])
+{ $arguments = @($arguments) 
+} # Forcing this to be an array allows simplicity later on, i.e. not having to check
 
-foreach ($arg in $arguments) {
+foreach ($arg in $arguments)
+{
     $split = $arg -split ":"
-    switch ($split[0]) {
-        Default {}
+    switch ($split[0])
+    {
+        Default
+        {
+        }
     }
 }
-if ($null -eq $global:_persist_module_location ) {
-    if ($PSVersionTable.PSVersion.Major -ge 3) {
+if ($null -eq $global:_persist_module_location )
+{
+    if ($PSVersionTable.PSVersion.Major -ge 3)
+    {
         $global:_persist_module_location = $PSScriptRoot
-    }
-    else {
+    } else
+    {
         $global:_persist_module_location = Split-Path -Parent $MyInvocation.MyCommand.Definition
     }
 }
@@ -213,19 +293,27 @@ $global:p_error_action = "Continue"
 $global:SCOPES_PATH = "$userDir/persist.scopes.conf"
 $global:INSTANCE_PATH = "$global:_persist_module_location/persist.cfg"
 $global:INSTANCE_SCOPE = "INSTANCE::$global:INSTANCE_PATH"
-$global:HOST_PERSIST_PATH = if(__isWindows) {
+$global:HOST_PERSIST_PATH = if(__isWindows)
+{
     "C:/Windows/System32/WindowsPowerShell/v1.0"
-} elseif(__isLinux) {
+} elseif(__isLinux)
+{
     "/root/powershell/hkshell"
 }
 
-function Invoke-Scopes ([switch]$rebuild){
-    if(!(Test-Path $global:SCOPES_PATH) -or $rebuild) {
+function Invoke-Scopes ([switch]$rebuild)
+{
+    if(!(Test-Path $global:SCOPES_PATH) -or $rebuild)
+    {
         p_debug "creating persist scopes file at $global:SCOPES_PATH"
         New-Item $global:SCOPES_PATH -ItemType File -Force
         p_debug "populating persist scopes file with default scopes"
-        if(!(test-path "$userRoot/contacts" )) { mkdir "$userRoot/contacts" }
-        if(!(test-path "$userRoot/.ssh"  )) { mkdir "$userRoot/.ssh" }
+        if(!(test-path "$userRoot/contacts" ))
+        { mkdir "$userRoot/contacts" 
+        }
+        if(!(test-path "$userRoot/.ssh"  ))
+        { mkdir "$userRoot/.ssh" 
+        }
         Set-Content -Path $global:SCOPES_PATH -Value "USER::$userRoot/.powershell/persist.cfg
 HOST::$global:HOST_PERSIST_PATH/persist.cfg
 CONTACTS::$userRoot/contacts/persist.cfg
@@ -241,26 +329,34 @@ Invoke-Scopes
 #           Initializer Functions                 #
 <#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#>
 
-function Set-Scope ([string]$scope="USER", [boolean]$save) {
+function Set-Scope ([string]$scope="USER", [boolean]$save)
+{
     p_debug_function "Set-Scope"
     p_debug "scope:$scope"  
 
-    if($save) {
-	Invoke-Push
+    if($save)
+    {
+        Invoke-Push
     }
 
-    if($scope -eq "NETWORK"){
+    if($scope -eq "NETWORK")
+    {
         $netScope = Invoke-Persist networkLocation
-        if($null -eq $netScope) {
+        if($null -eq $netScope)
+        {
             Write-Host "A network location has not been set for $Global:SCOPE. Use the Invoke-Persist setNetworkDir>_ command to set a network location." -ForegroundColor Yellow
             return
         }
-        if($netScope -notmatch "persist\.cfg$") {
-            if($netScope -notmatch "/$") { $netScope += "/" }
+        if($netScope -notmatch "persist\.cfg$")
+        {
+            if($netScope -notmatch "/$")
+            { $netScope += "/" 
+            }
             $netScope += "persist.cfg"
         }
         $global:SCOPE = "NETWORK::$(persist networkLocation)"
-    } else {
+    } else
+    {
         $global:SCOPE = __match $global:SCOPES "$scope.+" -getMatch
     }
     $spl = $global:SCOPE -split "::"
@@ -268,9 +364,13 @@ function Set-Scope ([string]$scope="USER", [boolean]$save) {
     $spl = $spl -join "::"
     $global:SCOPE = $spl
     $spl = $spl -split "::"
-    if(!(Test-Path $spl[1])) { $null = New-Item $spl[1] -ItemType File -Force }
+    if(!(Test-Path $spl[1]))
+    { $null = New-Item $spl[1] -ItemType File -Force 
+    }
     $global:PERSIST = Get-Content $spl[1]
-    if($global:PERSIST -is [System.Array]) { $global:PERSIST = $global:PERSIST -join "`n"}
+    if($global:PERSIST -is [System.Array])
+    { $global:PERSIST = $global:PERSIST -join "`n"
+    }
 }
 p_debug "defaulting scope to user: $ENV:USERNAME"
 Set-Scope
@@ -279,8 +379,10 @@ Set-Scope
 #               F U N C T I O N S                 #
 <#~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~#>
 
-function p_foo_parse ($parameters) {
-    if ($parameters -notmatch ":") {
+function p_foo_parse ($parameters)
+{
+    if ($parameters -notmatch ":")
+    {
         write-host 'p_foo_parse ! Expected ":" between arguments' -ForegroundColor Red
         return
     }
@@ -289,30 +391,46 @@ function p_foo_parse ($parameters) {
     $cast = $split[1]
     $l_ = p_getLine $global:c_ $var
     $val = p_getVal $l_
-    switch ($cast) {
-        "[datetime]" { return Invoke-CastDateTime $val }
-        "[int]" { return Invoke-CastInt $val }
-        "[boolean]" { return Invoke-CastBool $val }
-        Default {
+    switch ($cast)
+    {
+        "[datetime]"
+        { return Invoke-CastDateTime $val 
+        }
+        "[int]"
+        { return Invoke-CastInt $val 
+        }
+        "[boolean]"
+        { return Invoke-CastBool $val 
+        }
+        Default
+        {
             write-host 'p_foo_parse ! Invalid cast type, here are the currently supported casts:`n[datetime]     ' -ForegroundColor Red 
         }
     }
 }
 
-function p_foo_remove ($parameters) {
-    if ($parameters -match ":") { $parameters = $parameters -split ":" }
-    if ($parameters -is [System.Array]) {
-        foreach ($p in $parameters) {
+function p_foo_remove ($parameters)
+{
+    if ($parameters -match ":")
+    { $parameters = $parameters -split ":" 
+    }
+    if ($parameters -is [System.Array])
+    {
+        foreach ($p in $parameters)
+        {
             p_foo_remove $p
         }
         return
     }
-    switch ($parameters) {
-            networkLocation { 
+    switch ($parameters)
+    {
+        networkLocation
+        { 
             write-host 'p_foo_remove ! Cannot remove networkLocation with remove:: command, use: > Invoke-Persist clearNetworkDir::' -ForegroundColor Yellow
             return
         }
-        Default {
+        Default
+        {
             $removeReg = "(^|`n)(\[[a-z]+])?$parameters=.+"
             $content = $global:c_
             $global:PERSIST = $content -replace $removeReg, ""
@@ -320,42 +438,55 @@ function p_foo_remove ($parameters) {
     }
 }
 
-function p_foo_search ($parameters) {
+function p_foo_search ($parameters)
+{
     $content = ($global:c_) -split "`n"
-    if ($global:_debug_) { write-host "p_foo_search:`n  \ Scope:$global:_scope`n   \ var:$parameters" -ForegroundColor Green }
+    if ($global:_debug_)
+    { write-host "p_foo_search:`n  \ Scope:$global:_scope`n   \ var:$parameters" -ForegroundColor Green 
+    }
     return $($content | Where-Object { $_ -match $parameters })
 }
 
-function p_foo_setNetworkDir ($parameters) {
+function p_foo_setNetworkDir ($parameters)
+{
     p_debug_function "p_foo_setNetworkDir"
     p_debug "params:$parameters"
     $path = $parameters
-    if (persist nonnull>_networkLocation) {
+    if (persist nonnull>_networkLocation)
+    {
         write-host 'p_foo_setNetworkDir ! networkLocation already assigned ! clear with command first: > Invoke-Persist clearNetworkDir>_' -ForegroundColor Yellow
         return
     }
-    if (!(test-path $path)) {
+    if (!(test-path $path))
+    {
         Write-Host "Passed network directory: $path :does not exist" -ForegroundColor Yellow
         return
     }
-    if($global:PERSIST -notmatch "`n$") {$global:PERSIST += "`n" }
+    if($global:PERSIST -notmatch "`n$")
+    {$global:PERSIST += "`n" 
+    }
     $global:PERSIST += "[string]networkLocation=$path"
 }
 
-function p_foo_clearNetworkDir {
+function p_foo_clearNetworkDir
+{
     $line = p_getLine ($global:c_) networkLocation
     $v_ = p_getVal $line
     Remove-Item $v_ -ErrorAction SilentlyContinue -Force
     $line = __stringify_regex $line
     $line = "(`n)?$line"
-    if ($global:_debug_) { write-host "p_foo_clearNetworkDir:`n  \ Scope:$global:scope`n   \ Line:$line" -ForegroundColor Green }
+    if ($global:_debug_)
+    { write-host "p_foo_clearNetworkDir:`n  \ Scope:$global:scope`n   \ Line:$line" -ForegroundColor Green 
+    }
     $global:PERSIST = $global:PERSIST -replace $line, ""
 }
 
-function p_foo_outOfDate ($parameters) {
+function p_foo_outOfDate ($parameters)
+{
     p_debug_function "p_foo_outOfDate"
     p_debug "params:$parameters"
-    if ($parameters -notmatch ":") {
+    if ($parameters -notmatch ":")
+    {
         write-host 'p_foo_outOfDate ! Expected ":" between arguments' -ForegroundColor Red
         return
     }
@@ -364,12 +495,16 @@ function p_foo_outOfDate ($parameters) {
     $DaysWithin = $split[1]
     $l_ = p_getLine $global:c_ $variable
     $v_ = p_getVal $l_
-    if ($null -eq $v_) { return $true }
+    if ($null -eq $v_)
+    { return $true 
+    }
     $date = p_foo_parse "$($variable):[datetime]"
     return (($date.AddDays($DaysWithin)) -lt $(Get-Date))
 }
-function p_foo_upToDate ($parameters) {
-    if ($parameters -notmatch ":") {
+function p_foo_upToDate ($parameters)
+{
+    if ($parameters -notmatch ":")
+    {
         write-host 'p_foo_upToDate ! Expected ":" between arguments' -ForegroundColor Red
         return
     }
@@ -378,17 +513,22 @@ function p_foo_upToDate ($parameters) {
     $DaysWithin = $split[1]
     $l_ = p_getLine $global:c_ $variable
     $v_ = p_getVal $l_
-    if ($null -eq $v_) { return $true }
+    if ($null -eq $v_)
+    { return $true 
+    }
     $date = p_foo_parse "$variable":[datetime]
     return (($date.AddDays($DaysWithin)) -ge $(Get-Date))
 }
-function p_foo_writeToday ($parameters) {
+function p_foo_writeToday ($parameters)
+{
     $todayString = $((Get-Date).toString('ddMMMyyyy@HHmm'))
     Invoke-Persist [datetime]$parameters='''"'$todayString'"'''
 }
 
-function p_foo_writeDate ($parameters) {
-    if ($parameters -notmatch ":") {
+function p_foo_writeDate ($parameters)
+{
+    if ($parameters -notmatch ":")
+    {
         write-host 'p_foo_writeToday ! Expected ":" between arguments' -ForegroundColor Red
         return
     }
@@ -401,35 +541,47 @@ function p_foo_writeDate ($parameters) {
     Invoke-Persist [datetime]$variable='''"'$dateString'"'''
 }
 
-function Get-Scope ([string]$scope, [switch]$exists) {
+function Get-Scope ([string]$scope, [switch]$exists)
+{
     ___start Get-Scope
     ___debug "initial:scope:$scope"
     ___debug "switch:exists:$exists"
     $s_ = $global:scopes
-    if($s_ -isnot [System.Array]) { $s_ = $s_ -split "`n" }
+    if($s_ -isnot [System.Array])
+    { $s_ = $s_ -split "`n" 
+    }
     ___debug "scopes:$s_"
-    if($scope -eq "") {
+    if($scope -eq "")
+    {
         return ___return $global:scopes
     }
-    foreach ($s in $global:scopes) {
-        if($s -match "^$scope") {
-            if($exists) {
+    foreach ($s in $global:scopes)
+    {
+        if($s -match "^$scope")
+        {
+            if($exists)
+            {
                 return ___return $true       
-            } else {
+            } else
+            {
                 return ___return $s
             }
         }
     }
-    if($exists) {
+    if($exists)
+    {
         return ___return $false
-    }
-    else {
+    } else
+    {
         return ___return $null
     }
 }
 
-function Get-PersistItem ($inputScope){
-    if ($null -eq $inputScope) { $inputScope = $global:SCOPE }
+function Get-PersistItem ($inputScope)
+{
+    if ($null -eq $inputScope)
+    { $inputScope = $global:SCOPE 
+    }
     $name = ($inputScope -split "::")[0] 
     $freshScope = __match $global:SCOPES "$name.+" -getMatch
     $spl = $freshScope -split "::"
@@ -438,30 +590,43 @@ function Get-PersistItem ($inputScope){
 }
 New-Alias -name p_item -Value Get-PersistItem -Scope Global -Force
 
-function Get-PersistContent ($inputScope, [switch]$fromItem) {
-    if($null -eq $inputScope) {
+function Get-PersistContent ($inputScope, [switch]$fromItem)
+{
+    if($null -eq $inputScope)
+    {
         if($fromItem)
         {
             return Get-Content (Get-PersistItem).fullname
-        }
-        else { return $global:PERSIST } 
-    } else {
+        } else
+        { return $global:PERSIST 
+        } 
+    } else
+    {
         return Get-Content (Get-PersistItem $inputScope).fullname
     }
 }
 
-function Invoke-PullWrapper {
+function Invoke-PullWrapper
+{
     Invoke-Pull
     $a_ = $args -join " "
-    if ($global:_debug_) { Write-Host "pull => args: $a_" -ForegroundColor Green }
-    if (__nullemptystr $a_) { return }
+    if ($global:_debug_)
+    { Write-Host "pull => args: $a_" -ForegroundColor Green 
+    }
+    if (__nullemptystr $a_)
+    { return 
+    }
     return Invoke-Expression $a_
 }
 
-function Invoke-PushWrapper {
+function Invoke-PushWrapper
+{
     $a_ = $args -join " "
-    if ($global:_debug_) { Write-Host "push => args: $a_" -ForegroundColor Green }
-    if (__nullemptystr $a_) {
+    if ($global:_debug_)
+    { Write-Host "push => args: $a_" -ForegroundColor Green 
+    }
+    if (__nullemptystr $a_)
+    {
         Invoke-Push
         return 
     }
@@ -470,33 +635,41 @@ function Invoke-PushWrapper {
     return $res
 }
 
-function Invoke-PopScope {
-	Invoke-Persist -> $Script:S_BK
+function Invoke-PopScope
+{
+    Invoke-Persist -> $Script:S_BK
 }
 
-function Invoke-PushScope ([string]$TemporaryScope) {
-	if($scope -eq "") {
-		Write-Host "Invalid scope: $TemporaryScope" -ForegroundColor Red
-		return
-	}
-	$Script:S_BK = __match $Scope "(.+?)::" -GetMatch -Index 1
-	Invoke-Persist -> $TemporaryScope
+function Invoke-PushScope ([string]$TemporaryScope)
+{
+    if($scope -eq "")
+    {
+        Write-Host "Invalid scope: $TemporaryScope" -ForegroundColor Red
+        return
+    }
+    $Script:S_BK = __match $Scope "(.+?)::" -GetMatch -Index 1
+    Invoke-Persist -> $TemporaryScope
 }
 
-function Invoke-Push {
+function Invoke-Push
+{
     $spl = $global:SCOPE -split "::"
-    try {
+    try
+    {
         Set-Content -Path $spl[1] -Value $global:PERSIST -ErrorAction Stop
-    } catch {
+    } catch
+    {
         Write-Host " << Failed to write to $global:SCOPE" -ForegroundColor Red
     }
 }
 
-function Invoke-Pull {
+function Invoke-Pull
+{
     $spl = $global:SCOPE -split "::"
     $global:PERSIST = Get-Content -Path $spl[1]
 }
-function p_network_wrapper {
+function p_network_wrapper
+{
     $scope_bak = ("$SCOPE" -split "::")[0]
     Invoke-Persist -> network
     $res = Invoke-Expression "$args"
@@ -504,13 +677,15 @@ function p_network_wrapper {
     return $res
 }
 New-Alias -Name Use-Network -Value p_network_wrapper -Scope Global -Force
-function p_scope_wrapper {
+function p_scope_wrapper
+{
     ___start p_scope_wrapper
     ___debug "args:$args"
     $wrapper = $args[0]
     ___debug "scope:$wrapper"
     $argz = __truncate $args -FromStart 1
-    if(Get-Scope $wrapper -Exists) {
+    if(Get-Scope $wrapper -Exists)
+    {
         Invoke-PushScope $wrapper
         Invoke-Persist -> $wrapper
         $res = "$(Invoke-Expression "$argz")".Trim()
@@ -521,7 +696,8 @@ function p_scope_wrapper {
 }
 New-Alias -Name Use-Scope -Value p_scope_wrapper -Scope Global -Force -ErrorAction SilentlyContinue
 
-function Set-PersistContent ($params) {
+function Set-PersistContent ($params)
+{
     p_debug_function "Set-PersistContent"
     $cast = $params.Cast
     $var = $params.Name
@@ -529,22 +705,29 @@ function Set-PersistContent ($params) {
     p_debug "cast:$cast"
     p_debug "var:$var"
     p_debug "val:$val"
-    switch ($var) {
-        networkLocation {         
+    switch ($var)
+    {
+        networkLocation
+        {         
             write-host 'Cannot set networkLocation with Invoke-Persist command directly, use: > persit setNetworkDir>_`"@{scope=$SCOPE;path=$PATH}"`' -ForegroundColor Yellow
-        return
- }
-        Default {
+            return
+        }
+        Default
+        {
             $content = $global:c_
             $line = p_getLine $content $var
             $replace = "$cast$var=$val"
-            if($null -ne $line) {
+            if($null -ne $line)
+            {
                 $line = __stringify_regex $line
                 p_debug "replacing: $line => $replace"
                 $global:PERSIST = $content -replace $line, $replace
-            } else {
+            } else
+            {
                 p_debug "adding: $replace"
-                if($global:PERSIST.Length -gt 0) { $global:PERSIST += "`n" }
+                if($global:PERSIST.Length -gt 0)
+                { $global:PERSIST += "`n" 
+                }
                 $global:PERSIST += $replace
             }
         }
@@ -552,7 +735,8 @@ function Set-PersistContent ($params) {
     return p_getLine $global:PERSIST $var
 }
 
-function p_add {
+function p_add
+{
     [CmdletBinding()]
     param (
         [Parameter()]
@@ -565,11 +749,14 @@ function p_add {
     $l_ = p_getLine $global:c_ $var
     $cast = p_default $params.Cast $(p_getCast $l_) 
     $val = p_getVal $l_
-    switch ($cast) {
-        {$_ -match "^array$|^\[array]$"}{ 
+    switch ($cast)
+    {
+        {$_ -match "^array$|^\[array]$"}
+        { 
             $res = "$($val):$n"
         }
-        Default {
+        Default
+        {
             $val = p_parseNumber $val
             $n = p_parseNumber $n
             $res = $val + $n
@@ -577,10 +764,15 @@ function p_add {
     }
     p_debug "original value: $val | additive: $n | result:$res | cast:$cast" DarkGray
     p_debug_return
-    if ($null -ne $cast) { return Invoke-Cast $cast $res } else { return $res }
+    if ($null -ne $cast)
+    { return Invoke-Cast $cast $res 
+    } else
+    { return $res 
+    }
 }
 
-function p_minus {
+function p_minus
+{
     [CmdletBinding()]
     param (
         [Parameter()]
@@ -595,17 +787,24 @@ function p_minus {
     $val = p_getVal $l_
     $val = p_parseNumber $val
     $n = p_parseNumber $n
-    if($val -match ".+?:.+?") {
+    if($val -match ".+?:.+?")
+    {
         $res = $val -replace $n,""
         $res = $res -replace "::",":"
-    } else {
+    } else
+    {
         $res = $val - $n
     }
     p_debug "original value: $val | reductive: $n | result:$res | cast:$cast" DarkGray
-    if ($null -ne $cast) { return Invoke-Cast $cast $res } else { return $res }
+    if ($null -ne $cast)
+    { return Invoke-Cast $cast $res 
+    } else
+    { return $res 
+    }
 }
 
-function p_multiply {
+function p_multiply
+{
     [CmdletBinding()]
     param (
         [Parameter()]
@@ -622,10 +821,15 @@ function p_multiply {
     $n = p_parseNumber $n
     $res = $val * $n
     p_debug "original value: $val | multiplier: $n | result:$res | cast:$cast" DarkGray
-    if ($null -ne $cast) { return Invoke-Cast $cast $res } else { return $res }
+    if ($null -ne $cast)
+    { return Invoke-Cast $cast $res 
+    } else
+    { return $res 
+    }
 }
 
-function p_divide {
+function p_divide
+{
     [CmdletBinding()]
     param (
         [Parameter()]
@@ -642,10 +846,15 @@ function p_divide {
     $n = p_parseNumber $n
     $res = $val / $n
     p_debug "original value: $val | dividend: $n | result:$res | cast:$cast" DarkGray
-    if ($null -ne $cast) { return Invoke-Cast $cast $res } else { return $res }
+    if ($null -ne $cast)
+    { return Invoke-Cast $cast $res 
+    } else
+    { return $res 
+    }
 }
 
-function p_exponentiate {
+function p_exponentiate
+{
     [CmdletBinding()]
     param (
         [Parameter()]
@@ -662,155 +871,210 @@ function p_exponentiate {
     $n = p_parseNumber $n
     $res = [Math]::Pow($val, $n)
     p_debug "original value: $val | exponent: $n | result:$res | cast:$cast" DarkGray
-    if ($null -ne $cast) { return Invoke-Cast $cast $res } else { return $res }
+    if ($null -ne $cast)
+    { return Invoke-Cast $cast $res 
+    } else
+    { return $res 
+    }
 }
 
-function p_not_choice ($msg, $y, $n) {
+function p_not_choice ($msg, $y, $n)
+{
     return !(p_choice $msg $y $n)
 }
 
-function p_choice ($msg, $y, $n) {
-    if ($null -eq $y) { $y = "Y" }
-    if ($null -eq $n) { $n = "N" }
-    if ($null -eq $msg) { $msg = "Continue?" }
+function p_choice ($msg, $y, $n)
+{
+    if ($null -eq $y)
+    { $y = "Y" 
+    }
+    if ($null -eq $n)
+    { $n = "N" 
+    }
+    if ($null -eq $msg)
+    { $msg = "Continue?" 
+    }
     $msg += "($y/$n)"
     $res = Read-Host $msg
-    while (($res -ne "Y") -and ($res -ne "N")) {
+    while (($res -ne "Y") -and ($res -ne "N"))
+    {
         Write-Host "Invalid input, submit either $y or $n" -ForegroundColor Yellow
     }
     return $res -eq $y
 }
 
-function p_foo ($name, $params) {
+function p_foo ($name, $params)
+{
     p_debug_function p_foo Magenta
     p_debug "name:$name" darkGray
     p_debug "params:$params" darkGray
-    switch ($name) {
-	commands {
-	    Write-Host "$(@("assign","add","add_assign","minus","minus_assign","multiply","multiply_assign","divide","divide_assign","exponentiate","exponentiate_assign","void","insert","pushinsert","nullOrEmpty","nonnull","remove","search","setNetworkDir","clearNetworkDir","outOfDate","upToDate","writeToday","writeDate","parse","equal","match","clip","setall","length","default","split","addScope","get-content","add-content","pop","push","pushadd","pushsub","pushcompare"))"
-	}
-        assign { 
+    switch ($name)
+    {
+        commands
+        {
+            Write-Host "$(@("assign","add","add_assign","minus","minus_assign","multiply","multiply_assign","divide","divide_assign","exponentiate","exponentiate_assign","void","insert","pushinsert","nullOrEmpty","nonnull","remove","search","setNetworkDir","clearNetworkDir","outOfDate","upToDate","writeToday","writeDate","parse","equal","match","clip","setall","length","default","split","addScope","get-content","add-content","pop","push","pushadd","pushsub","pushcompare"))"
+        }
+        assign
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             return Set-PersistContent @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
         }
-        add { 
+        add
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             return p_add @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
         }
-        add_assign { 
+        add_assign
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             $val = p_add @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
-            if($val -is [System.Array]) { $val = $val -join ":" } 
+            if($val -is [System.Array])
+            { $val = $val -join ":" 
+            } 
             return Set-PersistContent @{Cast = $split[0]; Name = $split[1]; Value = $val }
         }
-        minus { 
+        minus
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             return p_minus @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
         }
-        minus_assign { 
+        minus_assign
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             $val = p_minus @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
             return Set-PersistContent @{Cast = $split[0]; Name = $split[1]; Value = $val }
         }
-        multiply { 
+        multiply
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             return p_multiply @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
         }
-        multiply_assign { 
+        multiply_assign
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             $val = p_multiply @{ Cast = $split[0]; Name = $split[1]; Value = $split[2] }
             return Set-PersistContent @{Cast = $split[0]; Name = $split[1]; Value = $val }
         }
-        divide { 
+        divide
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             return p_divide @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
         }
-        divide_assign { 
+        divide_assign
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             $val = p_divide @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
             return Set-PersistContent @{Cast = $split[0]; Name = $split[1]; Value = $val }
         }
-        exponentiate { 
+        exponentiate
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             return p_exponentiate @{ Cast = $split[0]; Name = $split[1]; Value = $split[2] }
         }
-        exponentiate_assign { 
+        exponentiate_assign
+        { 
             $split = $params -split ":"
-            if ($split.length -gt 3) {
-                for ($i = 3; $i -lt $split.length; $i++) {
+            if ($split.length -gt 3)
+            {
+                for ($i = 3; $i -lt $split.length; $i++)
+                {
                     $split[2] += "$(':' + $split[$i])"
                 }
             }
             $val = p_exponentiate @{Cast = $split[0]; Name = $split[1]; Value = $split[2] }
             return Set-PersistContent @{Cast = $split[0]; Name = $split[1]; Value = $val }
         }
-        { __eq $_ @("void", "_") } {
+        { __eq $_ @("void", "_") }
+        {
             $null = Invoke-Expression "persist $params"
         }
-        insert {
+        insert
+        {
             $split = $params -split ":"
             $l_ = p_getLine $global:c_ $split[0]
             $v_a = p_getVal $l_ -Array
             $v_a[$split[1]] = $split[2]
             $v_a = $v_a -join ":"
-            if(__nullemptystr $v_a){
+            if(__nullemptystr $v_a)
+            {
                 Write-Host "!_Value cannot be null_____!`n`n$_`n" -ForegroundColor Red
                 return
             }
             return Set-PersistContent @{Cast = "[array]"; Name = $split[0]; Value = $v_a }
 
         }
-        { __match $_ @("pushinsert","pin") } {
+        { __match $_ @("pushinsert","pin") }
+        {
             $split = $params -split "="
             $i_a = __match $split[0] "\[([0-9]+)" -index 1 -get
             p_debug "i_a:$i_a"
@@ -820,7 +1084,8 @@ function p_foo ($name, $params) {
             p_debug "i_b:$i_b"
             $b = $split[1] -replace "\[[0-9]+]",""
             p_debug "b:$b"
-            if(__nullemptystr @($a,$i_a,$b,$i_b)){
+            if(__nullemptystr @($a,$i_a,$b,$i_b))
+            {
                 Write-Host "!_Invalid parameters: $params :_____!`n`n$_`n" -ForegroundColor Red
                 return
             }
@@ -829,94 +1094,121 @@ function p_foo ($name, $params) {
             p_debug "v_a_b:$v_a"
             return p_foo insert $a':'$i_a':'$($v_a[$i_a])
         }
-        nullOrEmpty { 
+        nullOrEmpty
+        { 
             $l_ = p_getLine $global:c_ $params
             $v_ = p_getVal $l_
             return $null -eq $v_  
         }
-        { __eq $_ @("nonnull", "nn") } { 
+        { __eq $_ @("nonnull", "nn") }
+        { 
             $l_ = p_getLine $global:c_ $params
             $v_ = p_getVal $l_
             return $null -ne $v_ 
         }
-        { __eq $_ @("remove", "rm") } {
+        { __eq $_ @("remove", "rm") }
+        {
             return p_foo_remove $params 
         }
-        { __eq $_ @("search", "find") } { 
+        { __eq $_ @("search", "find") }
+        { 
             return p_foo_search $params 
         }
-        setNetworkDir { 
+        setNetworkDir
+        { 
             return p_foo_setNetworkDir $params 
         }
-        clearNetworkDir { 
+        clearNetworkDir
+        { 
             return p_foo_clearNetworkDir $params 
         }
-        outOfDate { 
+        outOfDate
+        { 
             return p_foo_outOfDate $params 
         }
-        upToDate { 
+        upToDate
+        { 
             return p_foo_upToDate $params 
         }
-        writeToday { 
+        writeToday
+        { 
             return p_foo_writeToday $params 
         }
-        writeDate { 
+        writeDate
+        { 
             return p_foo_writeDate $params 
         }
-        parse { 
+        parse
+        { 
             return p_foo_parse $params 
         }
-        equal { 
+        equal
+        { 
             $split = $params -split ":"
-            foreach ($s in $split) {
+            foreach ($s in $split)
+            {
                 $l_ = p_getLine $global:c_ $s
                 $v_ = p_getVal $l_
-                if ($null -ne $last) {
-                    if ($v_ -ne $last) { return $false }
+                if ($null -ne $last)
+                {
+                    if ($v_ -ne $last)
+                    { return $false 
+                    }
                 }
                 $last = $v_
             }
             return $true
         }
-        match { 
+        match
+        { 
             $split = $params -split ":"
-            foreach ($s in $split) {
+            foreach ($s in $split)
+            {
                 $l_ = p_getLine $global:c_ $s
                 $v_ = p_getVal $l_
-                if ($null -ne $last) {
-                    if ($v_ -notmatch $last) { return $false }
+                if ($null -ne $last)
+                {
+                    if ($v_ -notmatch $last)
+                    { return $false 
+                    }
                 }
                 $last = $v_
             }
             return $true
         }
-        clip { 
+        clip
+        { 
             $l_ = p_getLine $global:c_ $params
             $v_ = p_getVal $l_
             Set-Clipboard $v_
         }
-        setall { 
+        setall
+        { 
             $split = $params -split "="
             $names = $split[0] -split ":"
             $v_ = $split[1]
-            foreach ($name in $names) {
+            foreach ($name in $names)
+            {
                 $ct_ = p_getCast $name
                 $nm_ = $name -replace $cast, ""
                 Set-PersistContent @{Cast = $ct_ ; Name = $nm_; Value = $v_ }
             }
         }
-        { __eq $_ @("sz", "len", "length", "size") } { 
+        { __eq $_ @("sz", "len", "length", "size") }
+        { 
             $l_ = p_getLine $global:c_ $params
             $v_ = p_getVal $l_
             $c_ = p_getCast $l_
             $p_ = Invoke-Cast $c_ $v_
             return $p_.length
         }
-        { __eq $_ @("def", "default") } {
+        { __eq $_ @("def", "default") }
+        {
             $split = $params -split ":"
             $l_ = p_getLine $global:c_ $split[0]
             $v_ = p_getVal $l_
-            if (($null -eq $v_) -or ($v_ -eq "")) {
+            if (($null -eq $v_) -or ($v_ -eq ""))
+            {
                 $ct_ = p_getCast $split[0]
                 $nm_ = $split[0] -replace $ct_, ""
                 $v_ = $split[1]
@@ -924,17 +1216,22 @@ function p_foo ($name, $params) {
             }
             return $v_
         }
-        split {
+        split
+        {
             $split = $params -split "="
             $l_ = p_getLine $global:c_ $split[0]
             $v_ = p_getVal $l_
-            if($null -eq $v_) { return $null }
+            if($null -eq $v_)
+            { return $null 
+            }
             $split = $v_ -split $split[1]
             return $split
         }
-        addScope {
+        addScope
+        {
             p_debug_function "addScope"
-            if($params -match "vol::") {
+            if($params -match "vol::")
+            {
                 $null = importhks nav
                 $appendVol = $true
                 $volSyn = __match $params "(vol::.+?::/.+?)(::|$)" -getmatch -index 1
@@ -942,32 +1239,41 @@ function p_foo ($name, $params) {
                 $params = $params -replace (__stringify_regex $volSyn),"vol"
             }
             $spl = $params -split "::"
-            if(($spl.count -ne 2) -and ($spl.count -ne 3)) {
+            if(($spl.count -ne 2) -and ($spl.count -ne 3))
+            {
                 return p_throw IllegalArgumentException "[SCOPE]::[PATH](::[(Y)es])?" $params
             }
             $name = $spl[0]
             $path = $spl[1]
-            if($appendVol) { 
+            if($appendVol)
+            { 
                 [string]$path = $volPath
             }
             $yesno = p_default $spl[2] "no"
             p_debug "split: [0]$($spl[0]) [1]$($spl[1]) [2]$($yesno)"
-            $yesno = if($yesno.toLower() -match "^(y|yes)$") { $true } else { $false }
-            if($path -notmatch "persist\.cfg$") {
-                if($path -notmatch "/$") { $path += "/" }
+            $yesno = if($yesno.toLower() -match "^(y|yes)$")
+            { $true 
+            } else
+            { $false 
+            }
+            if($path -notmatch "persist\.cfg$")
+            {
+                if($path -notmatch "/$")
+                { $path += "/" 
+                }
                 $path += "persist.cfg"
             }
             p_debug "YesNo:$yesNo"
-            if(!(Test-Path $path)) {
+            if(!(Test-Path $path))
+            {
                 if($yesno)
                 { 
                     $null = New-Item -Path $path -Force 
-                }
-                elseif(p_choice "`n$path doesn't exist, create it?")
+                } elseif(p_choice "`n$path doesn't exist, create it?")
                 { 
                     $null = New-Item -Path $path -Force 
-                }
-                else { 
+                } else
+                { 
                     Write-Host "$path does not exist" -ForegroundColor Red
                     return
                 }
@@ -977,126 +1283,161 @@ function p_foo ($name, $params) {
             Invoke-Scopes
             Set-Scope $spl[0]
         }
-        { $_ -match "^(cat|content|get-content)$"} {
+        { $_ -match "^(cat|content|get-content)$"}
+        {
             $l_ = p_getLine $global:c_ $params
             $v_ = (p_getVal $l_) -replace "(?!^)//","/" -replace "/$",""
-            if($v_ -match "^vol::") {
-                try {
+            if($v_ -match "^vol::")
+            {
+                try
+                {
                     $null = Import-HKShell nav -ErrorAction Stop
-                } catch {
+                } catch
+                {
                     Write-Host "!__Failed to import hkshell navigation module___!`n`n$_`n" -ForegroundColor Red
                     return
                 }
                 $v_ = Get-Path $v_
             }
-            try {
+            try
+            {
                 return Get-Content $v_ -Force -ErrorAction Stop
-            } catch {
+            } catch
+            {
                 Write-Host "!___Failed to get content from $($v_)___!`n`n$_`n" -ForegroundColor Red
                 return
             }
         } 
-	{ $_ -match "^(append|add-content)$" } {
-	    $split = $params -split ":"
-	    $path = $split[0]
+        { $_ -match "^(append|add-content)$" }
+        {
+            $split = $params -split ":"
+            $path = $split[0]
             $l_ = p_getLine $global:c_ $path
             $v_ = (p_getVal $l_) -replace "(?!^)//","/" -replace "/$",""
-            if($v_ -match "^vol::") {
-                try {
+            if($v_ -match "^vol::")
+            {
+                try
+                {
                     $null = Import-HKShell nav -ErrorAction Stop
-                } catch {
+                } catch
+                {
                     Write-Host "!__Failed to import hkshell navigation module___!`n`n$_`n" -ForegroundColor Red
                     return
                 }
                 $v_ = Get-Path $v_
             }
-            try {
-		for ($i = 1; $i -lt $split.Count; $i++) {
-		    Add-Content -Path $v_ -Value $split[$i] -Force -ErrorAction Stop
-		}
-            } catch {
+            try
+            {
+                for ($i = 1; $i -lt $split.Count; $i++)
+                {
+                    Add-Content -Path $v_ -Value $split[$i] -Force -ErrorAction Stop
+                }
+            } catch
+            {
                 Write-Host "!___Failed to add item {$($split[$i]) @ $i} to $($v_)___!`n`n$_`n" -ForegroundColor Red
                 return
             }
 
-	}
-        pop {
+        }
+        pop
+        {
             $s_ = $params -split ":"
-            if($s_.Count -eq 3){
+            if($s_.Count -eq 3)
+            {
                 $source = $s_[0]
                 $index = $s_[1]
                 $destination = $s_[2]
                 $l_ = p_getLine $global:c_ $source
                 $v_ = p_getVal $l_ -Array
-                if($v_ -is [System.Array] -and $v_.Count -gt $index){
+                if($v_ -is [System.Array] -and $v_.Count -gt $index)
+                {
                     $pop = $v_[$index]
                     $v_ = __truncate $v_ -indexAndDepth @($index,1)
                     Invoke-Persist _>_ [array] "$source" = $($v_ -join ":")
-                } else {
+                } else
+                {
                     Write-Host "!_$index is invalid for array: $v_ _____!`n`n$_`n" -ForegroundColor Red
                     return
                 }
                 Invoke-Persist Push>_ "$($destination):$pop"
-            } elseif($s_.Count -eq 2) {
+            } elseif($s_.Count -eq 2)
+            {
                 $source = $s_[0]
                 $destination = $s_[1]
                 $l_ = p_getLine $global:c_ $source
                 $v_ = p_getVal $l_ -Array
-                if($v_ -is [System.Array] -and $v_.Count -gt 1){
+                if($v_ -is [System.Array] -and $v_.Count -gt 1)
+                {
                     $pop = $v_[($v_.count - 1)]
                     $v_ = __truncate $v_ -fromEnd 1
                     Invoke-Persist _>_ [array] "$source" = $($v_ -join ":")
-                } elseif($null -ne $v_) {
+                } elseif($null -ne $v_)
+                {
                     $pop = $v_
                     Invoke-Persist Remove>_ "$source"
-                } else {
+                } else
+                {
                     Write-Host "!_$source is empty/null_____!`n`n$_`n" -ForegroundColor Red
                     return
                 }
                 Invoke-Persist Push>_ "$($destination):$pop"
-            } elseif ($s_.Count -eq 1) {
+            } elseif ($s_.Count -eq 1)
+            {
                 $l_ = p_getLine $global:c_ $s_
                 $v_ = p_getVal $l_ -Array
-                if($v_ -is [System.Array] -and $v_.Count -gt 1){
+                if($v_ -is [System.Array] -and $v_.Count -gt 1)
+                {
                     $pop = $v_[($v_.count - 1)]
                     $v_ = __truncate $v_ -fromEnd 1
                     Invoke-Persist _>_ [array] "$s_" = $($v_ -join ":")
-                } elseif ($null -ne $v_) {
+                } elseif ($null -ne $v_)
+                {
                     $pop = $v_
                     Invoke-Persist Remove>_ "$s_"
-                } else {
+                } else
+                {
                     Write-Host "!_$s_ is empty/null_____!`n`n$_`n" -ForegroundColor Red
                     return
                 }
                 return $pop
-            } else {
+            } else
+            {
                 Write-Host "!_Invalid Argument Format: $params :_____!`n`n$_`n" -ForegroundColor Red
                 return
             }
         }
-        push {
+        push
+        {
             $s_ = $params -split ":"
-            if($s_.Count -eq 3){
+            if($s_.Count -eq 3)
+            {
                 $destination = $s_[0]
                 $in = $s_[1]
                 $index = $s_[2]
-                if(Invoke-Persist nullOrEmpty>_ "$destination") { 
-                    for ($i = 0; $i -lt $index; $i++) {
+                if(Invoke-Persist nullOrEmpty>_ "$destination")
+                { 
+                    for ($i = 0; $i -lt $index; $i++)
+                    {
                         $in = "null:$in"
                     }
-                } else {
+                } else
+                {
                     $l_ = p_getLine $global:c_ $destination
                     $v_ = p_getVal $l_
                     $v_a = $v_ -split ":"
                     $c_ = $v_a.Count
-                    if($c_ -lt $index) {
-                        for ($i = $c_; $i -lt $index; $i++) {
+                    if($c_ -lt $index)
+                    {
+                        for ($i = $c_; $i -lt $index; $i++)
+                        {
                             $v_ = "$($v_):null"
                         }
                         $in = "$($v_):$in"
-                    } elseif ($c_ -eq $index) {
+                    } elseif ($c_ -eq $index)
+                    {
                         $in = "$($v_):$in"
-                    } else {
+                    } else
+                    {
                         $a = $v_a[0..$($index - 1)]
                         $b = $v_a[$index..$($c_ - 1)]
                         $in = $a + $in + $b
@@ -1104,26 +1445,32 @@ function p_foo ($name, $params) {
                     }
                 }
                 Invoke-Persist _>_ [array] $destination = $in
-            }
-            elseif($s_.Count -eq 2){
+            } elseif($s_.Count -eq 2)
+            {
                 $destination = $s_[0]
-                if($destination.toLower -eq "_"){
+                if($destination.toLower -eq "_")
+                {
                     return
                 }
                 $in = $s_[1]
-                if(Invoke-Persist nullOrEmpty>_ "$destination") {
+                if(Invoke-Persist nullOrEmpty>_ "$destination")
+                {
                     Invoke-Persist _>_ [array] $destination = $in
-                } else {
+                } else
+                {
                     Invoke-Persist _>_ [array] $destination += $in
                 }
-            } else {
+            } else
+            {
                 Write-Host "!_Invalid Argument Format: $params :_____!`n`n$_`n" -ForegroundColor Red
                 return
             }
         }
-        pushadd {
+        pushadd
+        {
             $s_ = $params -split ":"
-            if($s_.Count -gt 1){
+            if($s_.Count -gt 1)
+            {
                 Write-Host "!_Invalid Argument Format: $params :_____!`n`n$_`n" -ForegroundColor Red
                 return
             }
@@ -1131,9 +1478,11 @@ function p_foo ($name, $params) {
             [double]$a = Invoke-Persist Pop>_ "$params"
             Invoke-Persist Push>_ "$($params):$($a+$b)"
         }
-        pushsub {
+        pushsub
+        {
             $s_ = $params -split ":"
-            if($s_.Count -gt 1){
+            if($s_.Count -gt 1)
+            {
                 Write-Host "!_Invalid Argument Format: $params :_____!`n`n$_`n" -ForegroundColor Red
                 return
             }
@@ -1141,9 +1490,11 @@ function p_foo ($name, $params) {
             [double]$a = Invoke-Persist Pop>_ "$params"
             Invoke-Persist Push>_ "$($params):$($a-$b)"
         }
-        pushcompare {
+        pushcompare
+        {
             $s_ = $params -split ":"
-            if($s_.Count -ne 2){
+            if($s_.Count -ne 2)
+            {
                 Write-Host "!_Invalid Argument Format: $params :__Expected_: [name]:[logicalOperator] :_____!`n`n$_`n" -ForegroundColor Red
                 return
             }
@@ -1155,16 +1506,34 @@ function p_foo ($name, $params) {
             p_debug "a;$a"
             $a = Invoke-Persist Pop>_ "$source"
             p_debug "b;$b"
-            switch ($op) {
-                gt { $res = $(Invoke-CastInt $a) -gt $(Invoke-CastInt $b) }
-                ge { $res = $(Invoke-CastInt $a) -ge $(Invoke-CastInt $b) }
-                eq { $res = $(Invoke-CastInt $a) -eq $(Invoke-CastInt $b) }
-                le { $res = $(Invoke-CastInt $a) -le $(Invoke-CastInt $b) }
-                lt { $res = $(Invoke-CastInt $a) -lt $(Invoke-CastInt $b) }
-                ne { $res = $(Invoke-CastInt $a) -ne $(Invoke-CastInt $b) }
-                or { $res = $(Invoke-CastBool $a) -or $(Invoke-CastBool $b) }
-                and { $res = $(Invoke-CastBool $a) -and $(Invoke-CastBool $b) }
-                Default {
+            switch ($op)
+            {
+                gt
+                { $res = $(Invoke-CastInt $a) -gt $(Invoke-CastInt $b) 
+                }
+                ge
+                { $res = $(Invoke-CastInt $a) -ge $(Invoke-CastInt $b) 
+                }
+                eq
+                { $res = $(Invoke-CastInt $a) -eq $(Invoke-CastInt $b) 
+                }
+                le
+                { $res = $(Invoke-CastInt $a) -le $(Invoke-CastInt $b) 
+                }
+                lt
+                { $res = $(Invoke-CastInt $a) -lt $(Invoke-CastInt $b) 
+                }
+                ne
+                { $res = $(Invoke-CastInt $a) -ne $(Invoke-CastInt $b) 
+                }
+                or
+                { $res = $(Invoke-CastBool $a) -or $(Invoke-CastBool $b) 
+                }
+                and
+                { $res = $(Invoke-CastBool $a) -and $(Invoke-CastBool $b) 
+                }
+                Default
+                {
                     Write-Host "!_Invalid Op: $op :_____!`n`n$_`n" -ForegroundColor Red
                     return
                 }
@@ -1172,34 +1541,63 @@ function p_foo ($name, $params) {
             p_debug "res;$res"
             Invoke-Persist Push>_ "$($source):$res"
         }
-        scopes {
+        scopes
+        {
             return $global:SCOPES
         }
-        Default {}
+        Default
+        {
+        }
     }
 }
 
-function p_throw ($code, $message, $meta ) {
-    if ($global:p_error_action -eq "SilentlyContinue") { return 0 }
-    write-host "| persist.psm1 |" -ForegroundColor RED
-    switch ($code) {
-        { ($_ -eq -1) -or ($_ -eq "SyntaxParseFailure") } { $code = -1; write-host "Syntax parse failed with code ($message)" -ForegroundColor Red }
-        { ($_ -eq 01) -or ($_ -eq "ElementAlreadyAssigned") } { $code = 1; write-host "[$message] already assigned as '$meta'" -ForegroundColor Red }
-        { ($_ -eq 10) -or ($_ -eq "IllegalValueAssignment") } { $code = 10; write-host "illegal character: $message :when trying to record [$meta]"  -ForegroundColor Red }
-        { ($_ -eq 20) -or ($_ -eq "IllegalRecordBefore") } { $code = 20; write-host "Cannot record [$message] before [$meta] has been defined"  -ForegroundColor Red }
-        { ($_ -eq 21) -or ($_ -eq "IllegalRecordAfter") } { $code = 21; write-host "Cannot record [$message] after [$meta] has been defined"  -ForegroundColor Red }
-        { ($_ -eq 22) -or ($_ -eq "IllegalRecordOrder") } { $code = 22; write-host "Cannot record in the order: $message"  -ForegroundColor Red }
-        { ($_ -eq 30) -or ($_ -eq "IllegalArrayRead") } { $code = 30; write-host "Illegal attempt to index array: $message"  -ForegroundColor Red }
-        { ($_ -eq 40) -or ($_ -eq "IllegalOperationSyntax") } { $code = 30; write-host "IllegalOperationSyntax: $message"  -ForegroundColor Red }
-        { ($_ -eq 50) -or ($_ -eq "IllegalArgumentException") } { $code = 50; write-host "IllegalArgumentException: Expected the format: $message | Received the form: $meta" -ForegroundColor Red }
+function p_throw ($code, $message, $meta )
+{
+    if ($global:p_error_action -eq "SilentlyContinue")
+    { return 0 
     }
-    if ($global:p_error_action -eq "Stop") {
-        if (p_not_choice) { exit }
+    write-host "| persist.psm1 |" -ForegroundColor RED
+    switch ($code)
+    {
+        { ($_ -eq -1) -or ($_ -eq "SyntaxParseFailure") }
+        { $code = -1; write-host "Syntax parse failed with code ($message)" -ForegroundColor Red 
+        }
+        { ($_ -eq 01) -or ($_ -eq "ElementAlreadyAssigned") }
+        { $code = 1; write-host "[$message] already assigned as '$meta'" -ForegroundColor Red 
+        }
+        { ($_ -eq 10) -or ($_ -eq "IllegalValueAssignment") }
+        { $code = 10; write-host "illegal character: $message :when trying to record [$meta]"  -ForegroundColor Red 
+        }
+        { ($_ -eq 20) -or ($_ -eq "IllegalRecordBefore") }
+        { $code = 20; write-host "Cannot record [$message] before [$meta] has been defined"  -ForegroundColor Red 
+        }
+        { ($_ -eq 21) -or ($_ -eq "IllegalRecordAfter") }
+        { $code = 21; write-host "Cannot record [$message] after [$meta] has been defined"  -ForegroundColor Red 
+        }
+        { ($_ -eq 22) -or ($_ -eq "IllegalRecordOrder") }
+        { $code = 22; write-host "Cannot record in the order: $message"  -ForegroundColor Red 
+        }
+        { ($_ -eq 30) -or ($_ -eq "IllegalArrayRead") }
+        { $code = 30; write-host "Illegal attempt to index array: $message"  -ForegroundColor Red 
+        }
+        { ($_ -eq 40) -or ($_ -eq "IllegalOperationSyntax") }
+        { $code = 30; write-host "IllegalOperationSyntax: $message"  -ForegroundColor Red 
+        }
+        { ($_ -eq 50) -or ($_ -eq "IllegalArgumentException") }
+        { $code = 50; write-host "IllegalArgumentException: Expected the format: $message | Received the form: $meta" -ForegroundColor Red 
+        }
+    }
+    if ($global:p_error_action -eq "Stop")
+    {
+        if (p_not_choice)
+        { exit 
+        }
     }
     return $code
 }
 
-function p_parse_syntax ($a_) {
+function p_parse_syntax ($a_)
+{
     p_debug_function p_parse_syntax Green
     $symbols = @(
         ">"
@@ -1222,105 +1620,140 @@ function p_parse_syntax ($a_) {
     $parameters = $null
     $index = $null 
     $recording = $null
-    for ($i = 0; $i -lt $aL; $i++) {
+    for ($i = 0; $i -lt $aL; $i++)
+    {
         $a = $a_[$i]
         #if ($global:_debug_) { write-host ":: a_[i]: $a ::" -foregroundcolor darkyellow }
-        if ($null -ne $recording) {
-            if (($a -eq " ") -and ($recording -ne "STRING")) { continue }
-            switch ($recording) {
-                "CAST" {
-                    if ($a -eq "]") { 
+        if ($null -ne $recording)
+        {
+            if (($a -eq " ") -and ($recording -ne "STRING"))
+            { continue 
+            }
+            switch ($recording)
+            {
+                "CAST"
+                {
+                    if ($a -eq "]")
+                    { 
                         $recording = $null
                         p_debug "recording stopped:$cast" DarkRed 
+                    } elseif ($a -notmatch "[a-z]") 
+                    { return p_throw IllegalValueAssignment $a "cast" 
                     } 
-                    elseif ($a -notmatch "[a-z]") 
-                    { return p_throw IllegalValueAssignment $a "cast" } 
                     $cast += $a 
                 }
-                "NAME" { 
-                    if ($a -notmatch "[0-9a-zA-Z_\-]") {
+                "NAME"
+                { 
+                    if ($a -notmatch "[0-9a-zA-Z_\-]")
+                    {
                         $recording = $null
                         p_debug "recording stopped:$name" DarkRed
                         $i-- 
+                    } else
+                    { $name += $a 
                     } 
-                    else { $name += $a } 
                 }
-                "OPERATOR" { 
-                    if (__match $a $symbols -logic NOT) {
+                "OPERATOR"
+                { 
+                    if (__match $a $symbols -logic NOT)
+                    {
                         $recording = $null
                         $i--
-                        if ($null -eq $name) { $operator += '|' }
+                        if ($null -eq $name)
+                        { $operator += '|' 
+                        }
                         p_debug "recording stopped:$operator" DarkRed 
+                    } else
+                    { $operator += $a 
                     } 
-                    else { $operator += $a } 
                 }
-                "PARAMETERS" { 
-                    if ($a -notmatch "[a-zA-Z0-9:]") {
+                "PARAMETERS"
+                { 
+                    if ($a -notmatch "[a-zA-Z0-9:]")
+                    {
                         $recording = $null
                         $i--
                         p_debug "recording stopped:$parameters" DarkRed 
+                    } else
+                    { $parameters += $a 
                     } 
-                    else { $parameters += $a } 
                 }
-                "STRING" { 
-                    if ($a -eq '"') { 
+                "STRING"
+                { 
+                    if ($a -eq '"')
+                    { 
                         $recording = $null 
                     } 
                     $parameters += $a
-                    if ($null -eq $recording) { 
+                    if ($null -eq $recording)
+                    { 
                         $parameters = $parameters -replace '"', ""
                         p_debug "recording stopped:$parameters" DarkRed 
                     } 
                 }
-                "INDEX" { 
-                    if ($a -eq "]") {
+                "INDEX"
+                { 
+                    if ($a -eq "]")
+                    {
                         $recording = $null
                         p_debug "recording stopped:$index" DarkRed 
-                    } 
-                    elseif ($a -notmatch "[0-9]") { return p_throw IllegalValueAssignment $a "index" } $index += $a 
+                    } elseif ($a -notmatch "[0-9]")
+                    { return p_throw IllegalValueAssignment $a "index" 
+                    } $index += $a 
                 }
-                "COMMAND" {
-                    if ($a -eq '"') { $recording = $null } 
+                "COMMAND"
+                {
+                    if ($a -eq '"')
+                    { $recording = $null 
+                    } 
                     $parameters += $a
-                    if ($null -eq $recording) { 
+                    if ($null -eq $recording)
+                    { 
                         $parameters = $parameters -replace '"', ""
                         p_debug "recording stopped:$parameters" DarkRed 
                     } 
                 }
             }
-        }
-        else {
-            if ($a -eq " ") { 
+        } else
+        {
+            if ($a -eq " ")
+            { 
                 continue 
-            }
-            elseif ($null -ne $operator -and (($operator -eq ">_") -or ($operator -match "\.$"))) {
-                if ($operator -eq ">_") {
+            } elseif ($null -ne $operator -and (($operator -eq ">_") -or ($operator -match "\.$")))
+            {
+                if ($operator -eq ">_")
+                {
                     $recording = "COMMAND"
                     $parameters = $a
                     p_debug "recording [param] as command arguments" DarkGreen
                 }
-                if ($operator -match "\.") {
+                if ($operator -match "\.")
+                {
                     $recording = "STRING"
                     $parameters = $a
                     p_debug "recording [param] as string" DarkGreen
                     $operator = $operator -replace "\.",""
                 }
-            }
-            elseif ($a -eq "[") {
-                if ($null -ne $cast) { 
+            } elseif ($a -eq "[")
+            {
+                if ($null -ne $cast)
+                { 
                     #Attempt to record [index]
-                    if ($null -eq $name) { 
+                    if ($null -eq $name)
+                    { 
                         return p_throw IllegalRecordBefore "index" "name" 
                     } 
                     # elseif ($null -ne $operator) { return p_throw IllegalRecordAfter "index" "operator" } 
-                    else { 
+                    else
+                    { 
                         $index = "["
                         $recording = "INDEX"; p_debug "recording [index]" DarkGreen 
                     } 
-                }
-                elseif ($null -ne $name) {
+                } elseif ($null -ne $name)
+                {
                     #Attempt to record [index] 
-                    if ($null -ne $index) { 
+                    if ($null -ne $index)
+                    { 
                         return p_throw ElementAlreadyAssigned "index" $index
                     }
                     $index = "["
@@ -1328,69 +1761,76 @@ function p_parse_syntax ($a_) {
                     p_debug "recording [index]" DarkGreen 
                 }
                 #Attempt to record [cast]
-                else {
+                else
+                {
                     $cast = "["
                     $recording = "CAST"
                     p_debug "recording [cast]" DarkGreen 
                 } 
-            }
-            elseif ($a -match "[a-zA-Z0-9_]") { 
+            } elseif ($a -match "[a-zA-Z0-9_]")
+            { 
                 #Attempt to record [name]
-                if ($null -eq $name) {
+                if ($null -eq $name)
+                {
                     $name = $a
                     $recording = "NAME"
                     p_debug "recording [name]" DarkGreen 
                 }  
                 
                 #Attempt to record [param] 
-                elseif ($null -eq $operator) { 
+                elseif ($null -eq $operator)
+                { 
                     return p_throw IllegalRecordBefore "parameter" "operator" 
-                }
-                elseif ($($null -ne $operator) -and $($null -ne $index)) {
+                } elseif ($($null -ne $operator) -and $($null -ne $index))
+                {
                     $oR = __stringify_regex $operator
                     $iR = __stringify_regex $index
-                    if ($a_ -match "(.+)?$oR(.+)?$iR") {
+                    if ($a_ -match "(.+)?$oR(.+)?$iR")
+                    {
                         return p_throw IllegalRecordOrder "[op][index][param]"
-                    }
-                    else {
+                    } else
+                    {
                         $parameters = $a
                         $recording = "parameters"
                         p_debug "recording [param]" DarkGreen 
                     }
-                }
-                elseif ($null -eq $parameters) {
+                } elseif ($null -eq $parameters)
+                {
                     $parameters = $a
                     $recording = "parameters"
                     p_debug "recording [param]" DarkGreen 
+                } else
+                { return p_throw 1 "parameters" $parameters 
                 }
-                else { return p_throw 1 "parameters" $parameters }
                 
-            }
-            elseif (($a -eq '"') -or ($a -eq ':')) { 
+            } elseif (($a -eq '"') -or ($a -eq ':'))
+            { 
                 #Attempt to record [param] as string
-                if ($null -eq $name) { 
+                if ($null -eq $name)
+                { 
                     return p_throw IllegalRecordBefore "parameter" "name" 
-                } 
-                elseif ($null -eq $operator) { 
+                } elseif ($null -eq $operator)
+                { 
                     return p_throw IllegalRecordBefore "parameter" "operator" 
-                } 
-                elseif ($operator -match "\|") { 
+                } elseif ($operator -match "\|")
+                { 
                     return p_throw IllegalRecordOrder "[op][name][param]" 
-                } 
-                elseif ($null -eq $parameters) {
+                } elseif ($null -eq $parameters)
+                {
                     $parameters = $a; $recording = "string"
                     p_debug "recording [param] as string" DarkGreen 
-                } 
-                else {
+                } else
+                {
                     return p_throw ElementAlreadyAssigned "parameters" $parameters
                 } 
-            }
-            elseif (__match $a $symbols) { 
+            } elseif (__match $a $symbols)
+            { 
                 #Attempt to record [op] 
-                if ($null -ne $operator) { 
+                if ($null -ne $operator)
+                { 
                     return p_throw 1 "operator" $operator
-                } 
-                else { 
+                } else
+                { 
                     $operator = $a
                     $recording = "operator"
                     p_debug "recording [op]" DarkGreen 
@@ -1399,11 +1839,14 @@ function p_parse_syntax ($a_) {
         }
     }
     #Handle Negatives
-    if($operator.Length -gt 1 -and $operator[$operator.Length - 1] -eq '-'){
+    if($operator.Length -gt 1 -and $operator[$operator.Length - 1] -eq '-')
+    {
         p_debug "handling negative: op:$operator  parameters:$parameters"
-        if($operator.Length -eq 2){
+        if($operator.Length -eq 2)
+        {
             $operator = "$($operator[0])"
-        } elseif ($operator.length -eq 3) {
+        } elseif ($operator.length -eq 3)
+        {
             $operator = "$($operator[0])$($operator[1])"
         }
         $parameters = "-$parameters"
@@ -1412,31 +1855,37 @@ function p_parse_syntax ($a_) {
     return @($cast, $name, $operator, $parameters, $index)
 }
 
-function p_index ($indexable, $index) {
+function p_index ($indexable, $index)
+{
     p_debug_function p_foo DarkMagenta
     p_debug "index:$index" darkGray
     $index = __replace $index @("\[", "]")
-    if ($indexable -is [string]) {
-        if ($indexable -match ":") {
+    if ($indexable -is [string])
+    {
+        if ($indexable -match ":")
+        {
             $indexable = $indexable -split ":"
-        }
-        else {
+        } else
+        {
             return $indexable[$index]
         }
-    } if ($indexable -is [System.Array]) {
+    } if ($indexable -is [System.Array])
+    {
         return $indexable[$index]
-    }
-    else {
+    } else
+    {
         p_throw IllegalArrayRead "Not an indexable" 
     }
 }
 
-function Invoke-Persist {
+function Invoke-Persist
+{
 
     ___start Invoke-Persist
     ___debug "initial:args:$args"
 
-    if("$args" -eq "help") {
+    if("$args" -eq "help")
+    {
         return ___return '
 ---
 
@@ -1921,8 +2370,10 @@ Atypic, your friendly hipster coder master.
     }
 
     
-    if ($global:_debug_) {
-        for ($i = 0; $i -lt $args.length; $i++) {
+    if ($global:_debug_)
+    {
+        for ($i = 0; $i -lt $args.length; $i++)
+        {
             $a = $args[$i]
             ___debug "args[$i] >>> $a"
         }
@@ -1932,7 +2383,9 @@ Atypic, your friendly hipster coder master.
 
     $s_ = p_parse_syntax $a_
 
-    if ($s_ -isnot [System.Array]) { return ___return $( p_throw -1 $s_ "line: ~1580" ) }
+    if ($s_ -isnot [System.Array])
+    { return ___return $( p_throw -1 $s_ "line: ~1580" ) 
+    }
 
     $cast = $s_[0]
     $name = $s_[1]
@@ -1950,180 +2403,272 @@ Atypic, your friendly hipster coder master.
 
 
 
-   $global:c_ = Get-PersistContent
+    $global:c_ = Get-PersistContent
 
-    if ($($null -eq $name) -and $($null -eq $cast)) {
+    if ($($null -eq $name) -and $($null -eq $cast))
+    {
         return ___return $global:c_
     }   
 
-    if ($null -ne $name) {
+    if ($null -ne $name)
+    {
         ___debug "content | p_getLine $name | p_getVal" 
         $l_ = p_getLine $global:c_ $name
         $v_ = p_getVal $l_
-        if ($($null -eq $oper) -and $($null -eq $para) -and $($null -eq $cast) -and $($null -eq $inde)) {
+        if ($($null -eq $oper) -and $($null -eq $para) -and $($null -eq $cast) -and $($null -eq $inde))
+        {
             $cast = p_getCast $l_
-            if ($null -eq $cast) {
+            if ($null -eq $cast)
+            {
                 return ___return $v_
-            }
-            else {
+            } else
+            {
                 return ___return $(Invoke-Cast $cast $v_)
             }
         }
     }
 
-    if ($Null -ne $inde) {
+    if ($Null -ne $inde)
+    {
         ___debug "indexing" 
-        if ($null -ne $para) {
-            if(__match $a_ "$para\[[0-9]+]"){
+        if ($null -ne $para)
+        {
+            if(__match $a_ "$para\[[0-9]+]")
+            {
                 ___debug "      % param: $para" 
                 $para = p_index $para $inde
                 ___debug "      \ param: $para"
             }
-        }
-        else {
+        } else
+        {
             ___debug "      % val: $val"
             $v_ = p_index $v_ $inde
             ___debug "      \ val: $val"
         }
     }
 
-    if ($null -eq $oper) {
-        if ($null -eq $cast) {
+    if ($null -eq $oper)
+    {
+        if ($null -eq $cast)
+        {
             $cast = p_getCast $l_
         }
-        if ($null -eq $cast) {
+        if ($null -eq $cast)
+        {
             return ___return $v_
-        }
-        else {
+        } else
+        {
             return ___return $(Invoke-Cast $cast $v_)
         }
-    }
-    else {
-        switch ($oper) {
-            ">_" { 
-                    $res = p_foo $name $para 
-                    if($null -ne $cast){
-                        $res = Invoke-Cast $cast $res
-                    }
-                } # getthis (command)
-            "=" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator assign [n]") } 
-                if ($v_ -eq $para) {
+    } else
+    {
+        switch ($oper)
+        {
+            ">_"
+            { 
+                $res = p_foo $name $para 
+                if($null -ne $cast)
+                {
+                    $res = Invoke-Cast $cast $res
+                }
+            } # getthis (command)
+            "="
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator assign [n]") 
+                } 
+                if ($v_ -eq $para)
+                {
                     $c_ = p_getCast $l_
-                    if($cast -eq $c_) {
+                    if($cast -eq $c_)
+                    {
                         ___debug "    \ var.val is already: $para"
                         $res = $l_
-                    } else {
+                    } else
+                    {
                         $res = p_foo assign $cast':'$name':'$para 
                     }
-                }
-                else { 
-                    if($a_ -match "$name\["){
-                        if($null -ne $cast -and $cast.toLower -ne "[array]"){
+                } else
+                { 
+                    if($a_ -match "$name\[")
+                    {
+                        if($null -ne $cast -and $cast.toLower -ne "[array]")
+                        {
                             return ___return $(p_throw IllegalArgumentException "Cannot index array and cast to non-array type")
                         }
-                        if($null -eq $inde){
+                        if($null -eq $inde)
+                        {
                             return ___return $(p_throw IllegalArgumentException "Cannot index cannot be null")
                         }
                         $inde = $inde -replace "\[","" -replace "]",""
                         $res = p_foo insert $name':'$inde':'$para
-                    } else {
+                    } else
+                    {
                         $res = p_foo assign $cast':'$name':'$para 
                     }
                 } 
             } # assign
-            "+" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator add [n]") } 
+            "+"
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator add [n]") 
+                } 
                 $res = p_foo add $cast':'$name':'$para 
             } # add [n]
-            "++" {
-                if ($null -ne $para) { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to add~assign [1]") } 
+            "++"
+            {
+                if ($null -ne $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to add~assign [1]") 
+                } 
                 $n = "1"
                 $res = p_foo add_assign $cast':'$name':'$n
             } # add~assign [1]
-            "+=" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator add~assign [n]") } 
+            "+="
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator add~assign [n]") 
+                } 
                 $res = p_foo add_assign $cast':'$name':'$para 
             } # add~assign [n] 
-            "-" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator minus [n]") } 
+            "-"
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator minus [n]") 
+                } 
                 $res = p_foo minus $cast':'$name':'$para 
             } # minus [n]
-            "--" {
-                if ($null -ne $para) { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to minus~assign [1]") } 
+            "--"
+            {
+                if ($null -ne $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to minus~assign [1]") 
+                } 
                 $n = "1"
                 $res = p_foo minus_assign $cast':'$name':'$n 
             } # minus~assign [1]
-            "-=" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator minus_assign [n]") } 
+            "-="
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator minus_assign [n]") 
+                } 
                 $res = p_foo minus_assign $cast':'$name':'$para 
             } # minus~assign [n]
-            "*" {
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator multiply [n]") } 
+            "*"
+            {
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator multiply [n]") 
+                } 
                 $res = p_foo multiply $cast':'$name':'$para 
             } # multiply [n]
-            "**" {
-                if ($null -ne $para) { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to multiply~assign [x]") }
+            "**"
+            {
+                if ($null -ne $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to multiply~assign [x]") 
+                }
                 $res = p_foo multiply_assign $cast':'$name':'$v_
             } # multiply~assign [x]
-            "*=" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator multiply-assign [n]") } 
+            "*="
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator multiply-assign [n]") 
+                } 
                 $res = p_foo multiply_assign $cast':'$name':'$para 
             } # multiply-assign [n]
-            "/" {
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator divide [n]") } 
+            "/"
+            {
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator divide [n]") 
+                } 
                 $res = p_foo divide $cast':'$name':'$para 
             } # divide [n]
-            "/=" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator divide~assign [n]") } 
+            "/="
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator divide~assign [n]") 
+                } 
                 $res = p_foo divide_assign $cast':'$name':'$para 
             } # divide~assign [n]
-            "//" {
-                if ($null -ne $para) { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to divide~assign [x]") } 
+            "//"
+            {
+                if ($null -ne $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to divide~assign [x]") 
+                } 
                 $res = p_foo divide_assign $cast':'$name':'$val
             } # divide~assign [x] (assigns to 1)
-            "^" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator exponentiate [n]") } 
+            "^"
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator exponentiate [n]") 
+                } 
                 $res = p_foo exponentiate $cast':'$name':'$para 
             } # exponentiate [n]
-            "^=" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator exponentiate~assign [n]") } 
+            "^="
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator exponentiate~assign [n]") 
+                } 
                 $res = p_foo exponentiate_assign $cast':'$name':'$para 
             } # exponentiate~assign [n]
-            "^^" { 
-                if ($null -ne $para) { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to exponentiate~assign [x]") }
+            "^^"
+            { 
+                if ($null -ne $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to exponentiate~assign [x]") 
+                }
                 $res = p_foo exponentiate_assign $cast':'$name':'$v_ 
             } # exponentiate~assign [x]
-            "==" {
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~equal [n]") } 
+            "=="
+            {
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~equal [n]") 
+                } 
                 $res = $v_ -eq $para
             } # compare~equal [n]
-            "!=" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~equal~not [n]") } 
+            "!="
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~equal~not [n]") 
+                } 
                 $res = $v_ -ne $para
             } # compare~equal~not [n]
-            "~=" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~match [n]") } 
+            "~="
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~match [n]") 
+                } 
                 $res = $v_ -match $para
             } # compare~match [n]
-            "!~" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~match~not [n]") } 
+            "!~"
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~match~not [n]") 
+                } 
                 $res = $v_ -notmatch $para
             } # compare~match~not [n]
-            "~>" { 
-                if ($null -eq $para) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~match~get [n]") } 
+            "~>"
+            { 
+                if ($null -eq $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator compare~match~get [n]") 
+                } 
                 $res = __match $v_ $para -getMatch
             } # compare~match~get [n]
-            "?" { 
-                if ($null -ne $para) { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to compare~true [x]") } 
+            "?"
+            { 
+                if ($null -ne $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to compare~true [x]") 
+                } 
                 $res = $v_ -eq "True"
             } # compare~true [x]
-            "!?" { 
-                if ($null -ne $para) { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to compare~not~true [x]") } 
+            "!?"
+            { 
+                if ($null -ne $para)
+                { return ___return $(p_throw IllegalOperationSyntax "Cannot pass parameters to compare~not~true [x]") 
+                } 
                 $res = ($null -eq $v_) -or ($v_ -eq "False")
             } # compare~not~true [x]
-            "->|" { 
-                if ($null -eq $name) { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator push [n]") } 
+            "->|"
+            { 
+                if ($null -eq $name)
+                { return ___return $(p_throw IllegalOperationSyntax "Expected argument for operator push [n]") 
+                } 
                 $res = Set-Scope $name
             } # push [n]
         }
