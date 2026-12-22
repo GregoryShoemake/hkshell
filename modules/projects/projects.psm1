@@ -529,7 +529,7 @@ New-Alias -name igit -Value Invoke-Git -Scope Global -Force
 function Get-NvimFiles($projectPath)
 {
     $key = ($projectPath -replace '\\','/').TrimEnd('/').ToLower() -replace '[^a-z0-9]','_'
-    $f = Join-Path $env:LOCALAPPDATA "nvim-data\lastfiles\$key.txt"
+    $f = Join-Path [Environment]::GetFolderPath('LocalApplicationData') "nvim-data\lastfiles\$key.txt"
     if (Test-Path $f)
     { Get-Content $f 
     }
