@@ -311,8 +311,19 @@ New-Alias -Name allvol -Value Get-AllVolumes -Scope Global -Force
       - Reverse (-reverse): Upward parent-directory traversal via rquery.
 
     Any directory containing a '.not' marker file is automatically skipped and pruned.
-    Supports regex matching against item names (-name) and file contents (-content), pipeline input,
-    result caching ($global:QueryResult), and custom formatting via Format-ChildItem.
+    Supports regex matching against item names (-name, Position 0) and file contents (-content),
+    using AND logic when both are supplied. Also supports pipeline input, result caching
+    ($global:QueryResult), and custom formatting via Format-ChildItem.
+
+.PARAMETER filter
+    (Position 0 )Fast filesystem wildcard filter (* and ? only, e.g., "*.rs") applied at the OS enumeration level.
+
+.PARAMETER path
+    (Position 1) The starting directory (or FileInfo/DirectoryInfo object). Defaults to the
+    current location.
+
+.PARAMETER name
+    Regular expression pattern matched against file and directory names.
 
 .PARAMETER help
     Displays this detailed explanation and usage examples in the console.
@@ -325,14 +336,9 @@ New-Alias -Name allvol -Value Get-AllVolumes -Scope Global -Force
     Searches upward through parent directories to the drive root (rquery).
     Cannot be combined with -vertical.
 
-.PARAMETER path
-    The starting directory (or FileInfo/DirectoryInfo object). Defaults to the current location.
-
 .PARAMETER pipe
     Accepts piped filesystem objects or paths to filter directly without re-scanning the disk.
 
-.PARAMETER filter
-    Fast filesystem wildcard filter (* and ? only, e.g., "*.ps1") applied at the OS enumeration level.
 
 .PARAMETER recurse
     Enables subdirectory recursion when using -vertical.
@@ -340,11 +346,9 @@ New-Alias -Name allvol -Value Get-AllVolumes -Scope Global -Force
 .PARAMETER depth
     Maximum directory depth to traverse. Defaults to 10 in horizontal mode, or 0 in vertical mode.
 
-.PARAMETER name
-    Regular expression pattern matched against file and directory names.
-
 .PARAMETER content
     Regular expression pattern matched against file contents (files only; skips directories).
+    When combined with -name, both patterns must match.
 
 .PARAMETER cache
     Stores all matched objects in $global:QueryResult for later inspection.
@@ -353,18 +357,28 @@ New-Alias -Name allvol -Value Get-AllVolumes -Scope Global -Force
     Formats the output using Format-ChildItem (imports 'nav' via importhks).
 
 .EXAMPLE
-    query -filter "*.ps1" -content "Invoke-FastQuery"
-    Searches breadth-first from the current directory for .ps1 files containing "Invoke-FastQuery".
+    query router
+    Searches breadth-first from the current directory for files or folders matching regex "router".
 
 .EXAMPLE
-    query -reverse -name "^\.git$"
+    query router /home/hks/prj
+    Searches /home/hks/prj breadth-first for items matching regex "router".
+
+.EXAMPLE
+    query "\.rs$" -content "Invoke-FastQuery"
+    Searches breadth-first for .rs files that also contain "Invoke-FastQuery".
+
+.EXAMPLE
+    query -reverse "^\.git$"
     Walks upward through parent folders to find the nearest .git directory.
 
 .EXAMPLE
-    query -vertical -recurse -filter "*.log" -name "error|fatal" -cache -format
-    Recursively finds matching log files, caches them in $global:QueryResult, and formats the output.
+    query -vertical -recurse -filter "*.log" "error|fatal" -cache -format
+    Recursively finds .log files matching "error|fatal", caches them in $global:QueryResult,
+    and formats the output.
 #>
-function Invoke-Query {
+function Invoke-Query
+{
     [CmdletBinding()]
     param (
         [Parameter()]
@@ -373,7 +387,7 @@ function Invoke-Query {
         [Parameter()]
         [switch]$vertical,
 
-        [Parameter()]
+        [Parameter(Position = 1)]
         $path,
 
         [Parameter(ValueFromPipeline = $true)]
@@ -382,7 +396,7 @@ function Invoke-Query {
         [Parameter()]
         [switch]$cache,
 
-        [Parameter()]
+        [Parameter(Position = 0)]
         $filter,
 
         [Parameter()]
@@ -404,13 +418,16 @@ function Invoke-Query {
         [switch]$reverse
     )
 
-    begin {
-        if ($help) {
+    begin
+    {
+        if ($help)
+        {
             Get-Help $MyInvocation.MyCommand.Name -Detailed
             return
         }
 
-        if ($vertical -and $reverse) {
+        if ($vertical -and $reverse)
+        {
             Write-Host "Cannot accept -vertical and -reverse switches together" -ForegroundColor Red
             $script:abortQuery = $true
             return
@@ -421,28 +438,47 @@ function Invoke-Query {
         $pipedItems = [System.Collections.Generic.List[object]]::new()
 
         # Pre-compile regexes once for maximum speed across large file sets
-        $nameRegex    = if ($null -ne $name)    { [regex]::new([string]$name, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) } else { $null }
-        $contentRegex = if ($null -ne $content) { [regex]::new([string]$content, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) } else { $null }
+        $nameRegex    = if ($null -ne $name)
+        { [regex]::new([string]$name, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) 
+        } else
+        { $null 
+        }
+        $contentRegex = if ($null -ne $content)
+        { [regex]::new([string]$content, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) 
+        } else
+        { $null 
+        }
     }
 
-    process {
-        if ($help -or $script:abortQuery) { return }
+    process
+    {
+        if ($help -or $script:abortQuery)
+        { return 
+        }
 
-        if ($PSBoundParameters.ContainsKey('pipe') -and $null -ne $pipe) {
-            foreach ($item in $pipe) {
+        if ($PSBoundParameters.ContainsKey('pipe') -and $null -ne $pipe)
+        {
+            foreach ($item in $pipe)
+            {
                 $pipedItems.Add($item)
             }
         }
     }
 
-    end {
-        if ($help -or $script:abortQuery) { return }
+    end
+    {
+        if ($help -or $script:abortQuery)
+        { return 
+        }
 
-        if ($null -eq $path) {
+        if ($null -eq $path)
+        {
             $path = (Get-Location).ProviderPath
-        } elseif ($path -is [System.IO.FileInfo]) {
+        } elseif ($path -is [System.IO.FileInfo])
+        {
             $path = $path.Directory.FullName
-        } elseif ($path -is [System.IO.DirectoryInfo]) {
+        } elseif ($path -is [System.IO.DirectoryInfo])
+        {
             $path = $path.FullName
         }
 
@@ -459,82 +495,114 @@ function Invoke-Query {
             content:$content" DarkGray
 
         # 1. Resolve the candidate set (either from pipeline input or directional query engine)
-        $candidates = if ($pipedItems.Count -gt 0) {
+        $candidates = if ($pipedItems.Count -gt 0)
+        {
             $pipedItems
-        } elseif ($vertical) {
+        } elseif ($vertical)
+        {
             $vParams = @{ Path = $path; Filter = $filter; Recurse = $recurse }
-            if ($null -ne $depth) { $vParams['Depth'] = [int]$depth }
+            if ($null -ne $depth)
+            { $vParams['Depth'] = [int]$depth 
+            }
             vquery @vParams
-        } elseif ($reverse) {
+        } elseif ($reverse)
+        {
             rquery -Path $path -Filter $filter
-        } else {
+        } else
+        {
             hquery -Path $path -Depth $depth -Filter $filter
         }
 
         # 2. Apply regex filtering, deduplication, and caching
         $seenPaths   = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        $cacheList   = if ($cache) { [System.Collections.Generic.List[object]]::new() } else { $null }
+        $cacheList   = if ($cache)
+        { [System.Collections.Generic.List[object]]::new() 
+        } else
+        { $null 
+        }
         $hasCriteria = ($null -ne $nameRegex) -or ($null -ne $contentRegex)
 
-        $results = foreach ($entry in $candidates) {
-            if ($null -eq $entry) { continue }
+        $results = foreach ($entry in $candidates)
+        {
+            if ($null -eq $entry)
+            { continue 
+            }
 
             # Normalize string paths from pipeline if needed
-            if ($entry -is [string]) {
-                if (Test-Path -LiteralPath $entry) {
+            if ($entry -is [string])
+            {
+                if (Test-Path -LiteralPath $entry)
+                {
                     $entry = Get-Item -LiteralPath $entry -Force
-                } else {
+                } else
+                {
                     continue
                 }
             }
 
             $fullName = $entry.FullName
-            if (-not $seenPaths.Add($fullName)) { continue }
+            if (-not $seenPaths.Add($fullName))
+            { continue 
+            }
 
             $matched = $false
 
-            if (-not $hasCriteria) {
+            if (-not $hasCriteria)
+            {
                 $matched = $true
-            } else {
+            } else
+            {
                 # Check filename regex first (cheap metadata check avoids reading file content when possible)
-                if ($null -ne $nameRegex -and $nameRegex.IsMatch($entry.Name)) {
+                if ($null -ne $nameRegex -and $nameRegex.IsMatch($entry.Name))
+                {
                     $matched = $true
                 }
 
                 # Check file content regex only if not already matched and entry is a file
-                if (-not $matched -and $null -ne $contentRegex -and -not $entry.PSIsContainer) {
-                    try {
+                if (-not $matched -and $null -ne $contentRegex -and -not $entry.PSIsContainer)
+                {
+                    try
+                    {
                         # Stream lines lazily so large files stop reading on the very first matching line
-                        foreach ($line in [System.IO.File]::ReadLines($fullName)) {
-                            if ($contentRegex.IsMatch($line)) {
+                        foreach ($line in [System.IO.File]::ReadLines($fullName))
+                        {
+                            if ($contentRegex.IsMatch($line))
+                            {
                                 $matched = $true
                                 break
                             }
                         }
-                    }
-                    catch {
+                    } catch
+                    {
                         # Ignore locked or binary access errors
                     }
                 }
             }
 
-            if ($matched) {
-                if ($cache) { $cacheList.Add($entry) }
+            if ($matched)
+            {
+                if ($cache)
+                { $cacheList.Add($entry) 
+                }
                 $entry
             }
         }
 
-        if ($cache -and $cacheList.Count -gt 0) {
+        if ($cache -and $cacheList.Count -gt 0)
+        {
             $global:QueryResult = $cacheList.ToArray()
         }
 
         # 3. Output raw objects or pass to Format-ChildItem
-        if ($format) {
-            if ($null -ne $results) {
+        if ($format)
+        {
+            if ($null -ne $results)
+            {
                 $null = importhks nav
                 Format-ChildItem $results
             }
-        } else {
+        } else
+        {
             $results
         }
     }
