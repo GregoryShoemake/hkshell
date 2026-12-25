@@ -535,122 +535,246 @@ function Get-NvimFiles($projectPath)
     }
 }
 
-function Start-Edit ($item,[switch]$find, [switch]$quick, [switch]$last, [switch]$leftSplit, [switch]$rightSplit)
+<#
+.SYNOPSIS
+    Opens a file in the configured editor ($global:editor), with fast breadth-first name/content
+    search, split-pane directory targeting, and recent-file tracking.
+
+.DESCRIPTION
+    Resolves a target file path—either directly from $item, by searching filenames or file contents
+    via Invoke-Query (-find / -content), or by recalling the most recently edited file (-last)—and
+    opens it in $global:editor. Automatically skips directories containing a '.not' file during
+    search, prioritizes shallower files first (breadth-first), and updates project or global edit
+    history using Neovim buffer/file history.
+
+.PARAMETER item
+    A file path, FileInfo object, or filename regex pattern (when -find or -content is used).
+
+.PARAMETER find
+    Searches for files matching $item as a filename regex pattern using Invoke-Query
+    (horizontal/breadth-first), automatically skipping '.not' directories.
+
+.PARAMETER content
+    Searches file contents for a regex pattern using Invoke-Query's lazy line-by-line scanner.
+    Implicitly enables search mode even if -find is omitted, and can be combined with $item to
+    filter by both filename and content.
+
+.PARAMETER quick
+    When search matches multiple files, automatically selects the first (shallowest) match
+    instead of prompting with __choose_item.
+
+.PARAMETER last
+    Reopens the last edited file from $global:project.LastFile (if a project is active) or
+    $global:_last_edit_.
+
+.PARAMETER leftSplit
+    Temporarily switches to $global:PWDLeftSplit before resolving and opening the file.
+
+.PARAMETER rightSplit
+    Temporarily switches to $global:PWDRightSplit before resolving and opening the file.
+
+.PARAMETER help
+    Displays this detailed help documentation.
+
+.EXAMPLE
+    Start-Edit "config.json" -find -quick
+    Finds the shallowest file matching "config.json" (ignoring .not folders) and opens it immediately.
+
+.EXAMPLE
+    Start-Edit -content "Invoke-FastQuery"
+    Finds files containing "Invoke-FastQuery" (ignoring .not folders) and lets you pick one to edit.
+
+.EXAMPLE
+    Start-Edit "\.ps1$" -content "TODO" -quick
+    Finds the shallowest .ps1 file containing "TODO" and opens it immediately.
+#>
+function Start-Edit
 {
+    [CmdletBinding()]
+    param (
+        [Parameter(Position = 0)]
+        $item,
+
+        [Parameter()]
+        [switch]$find,
+
+        [Parameter()]
+        [string]$content,
+
+        [Parameter()]
+        [switch]$quick,
+
+        [Parameter()]
+        [switch]$last,
+
+        [Parameter()]
+        [switch]$leftSplit,
+
+        [Parameter()]
+        [switch]$rightSplit,
+
+        [Parameter()]
+        [switch]$help
+    )
+
+    if ($help)
+    {
+        Get-Help $MyInvocation.MyCommand.Name -Detailed
+        return
+    }
+
     ___start Start-Edit
     ___debug "item:$item"
     ___debug "find:$find"
+    ___debug "content:$content"
+    ___debug "quick:$quick"
     ___debug "last:$last"
     ___debug "initial:leftSplit:$leftSplit"
     ___debug "initial:rightSplit:$rightSplit"
 
-    if($leftSplit)
-    {
-        $pop = $true
-        Push-Location $global:PWDLeftSplit
-    } elseif ($rightSplit)
-    {
-        $pop = $true
-        Push-Location $global:PWDRightSplit
-    }
+    $pop = $false
 
-    if($find)
+    try
     {
-        $path = Get-ChildItem "$pwd" -Recurse | Where-Object { !$_.PsIsContainer -and $_.name -match $item }
-        if($path.Count -gt 1)
+        if ($leftSplit)
         {
-            if($quick)
+            Push-Location $global:PWDLeftSplit
+            $pop = $true
+        } elseif ($rightSplit)
+        {
+            Push-Location $global:PWDRightSplit
+            $pop = $true
+        }
+
+        # 1. Handle -last shortcut early before resolving paths
+        if ($last)
+        {
+            $lastTarget = if ($null -ne $global:project)
+            { $global:project.LastFile 
+            } else
+            { $global:_last_edit_ 
+            }
+            if ([string]::IsNullOrWhiteSpace($lastTarget))
             {
-                $path = $path[0]
+                Write-Host "No previous file recorded." -ForegroundColor Yellow
+                return
+            }
+            return Start-Edit -item $lastTarget
+        }
+
+        # 2. Resolve target path using Invoke-Query (-find / -content) or direct input
+        $path = $null
+        $hasContentSearch = -not [string]::IsNullOrWhiteSpace($content)
+
+        if ($find -or $hasContentSearch)
+        {
+            $queryParams = @{
+                path = (Get-Location).ProviderPath
+            }
+            if ($null -ne $item -and -not [string]::IsNullOrWhiteSpace([string]$item))
+            {
+                $queryParams['name'] = [string]$item
+            }
+            if ($hasContentSearch)
+            {
+                $queryParams['content'] = $content
+            }
+
+            # Uses hquery (horizontal/breadth-first) via Invoke-Query, skipping .not folders
+            $matchedFiles = @(Invoke-Query @queryParams | Where-Object { -not $_.PSIsContainer })
+
+            if ($matchedFiles.Count -eq 0)
+            {
+                Write-Host "No files matched criteria (name: '$item', content: '$content')." -ForegroundColor Yellow
+                return
+            } elseif ($matchedFiles.Count -eq 1 -or $quick)
+            {
+                $selected = $matchedFiles[0]
             } else
             {
-                $path = $path[$(__choose_item $path -property fullname -substringLeft)]            
+                $selected = $matchedFiles[$(__choose_item $matchedFiles -property FullName -substringLeft)]
             }
-        }
-        $path = Get-Path $path -dos:$($path -match " ")
-    } elseif($null -ne $item)
-    {
-        $path = Get-Path $item -dos:$($item.fullname -match " ")
-    }
 
-    ___debug "path(after find):$path"
-
-    if($null -ne $global:project)
-    {
-
-        if($last)
+            if ($null -eq $selected)
+            { return 
+            }
+            $path = Get-Path $selected -dos:($selected.FullName -match ' ')
+        } elseif ($null -ne $item)
         {
-            ___end
-            return Start-Edit $global:project.LastFile
+            $rawFullName = if ($item -is [System.IO.FileSystemInfo])
+            { $item.FullName 
+            } else
+            { [string]$item 
+            }
+            $path = Get-Path $item -dos:($rawFullName -match ' ')
         }
 
-        if($path -notmatch "([a-zA-Z]:/|//.+?/|^/)")
-        { $p = "$(Get-Location)/$path" 
+        ___debug "path(after find):$path"
+
+        if ([string]::IsNullOrWhiteSpace($path))
+        {
+            Write-Host "No target file specified." -ForegroundColor Yellow
+            return
+        }
+
+        # 3. Normalize path and record pre-edit state
+        $normalizedPath = if ($path -notmatch '([a-zA-Z]:[/\\]|//.+?/|\\\\.+?\\|^[/\\])')
+        {
+            Join-Path -Path (Get-Location).ProviderPath -ChildPath $path
         } else
-        { $p = $path 
+        {
+            $path
         }
 
-        if($global:project.keys -notcontains "LastFile")
+        if ($null -ne $global:project)
         {
-            $global:project.add("LastFile",$p)
+            $global:project['LastFile'] = $normalizedPath
         } else
         {
-            $global:project.LastFile = $p
+            $global:_last_edit_ = $normalizedPath
         }
 
-    } else
-    {
+        # 4. Launch editor
+        ___debug "opening .$path. with .$($global:editor)."
+        Invoke-Expression "$global:editor $path"
 
-        if($last)
-        {
-            ___end
-            return Start-Edit $global:_last_edit_
-        }
-
-        if($path -notmatch "([a-zA-Z]:/|//.+?/|^/)")
-        { $p = "$(Get-Location)/$path" 
+        # 5. Sync post-edit history from Neovim
+        $projectPath = if ($null -ne $global:project)
+        { $global:project.Path 
         } else
-        { $p = $path 
+        { $null 
         }
+        $files = Get-NvimFiles $projectPath
 
-        $global:_last_edit_ = $p
-    }
-
-
-    ___debug "opening .$path. with .$($global:editor)."
-
-    Invoke-Expression "$global:editor $path"
-
-    $files = Get-NvimFiles $project.Path
-
-    if($null -ne $global:project)
-    {
         if ($files)
         {
-            $last_ = @($files)[0]
-            if ($last_ -ne $project.LastFile)
-            { $project.LastFile = $last_ 
+            $fileList = @($files)
+            $last_    = $fileList[0]
+
+            if ($null -ne $global:project)
+            {
+                if ($last_ -ne $global:project.LastFile)
+                {
+                    $global:project.LastFile = $last_
+                }
+                $global:project.RecentFiles = $fileList
+            } else
+            {
+                if ($last_ -ne $global:_last_edit_)
+                {
+                    $global:_last_edit_ = $last_
+                }
+                $global:_recent_files = $fileList
             }
-            $project.RecentFiles = @($files)    # optional
         }
-    } else
+    } finally
     {
-        if ($files)
+        if ($pop)
         {
-            $last_ = @($files)[0]
-            if ($last_ -ne $global:_last_edit_)
-            { $global:_last_edit_ = $last_
-            }
-            $global:_recent_files = @($files)    # optional
+            Pop-Location
         }
+        ___end
     }
-
-    if($pop)
-    {
-        Pop-Location
-    }
-
-    ___end
 }
 New-Alias -Name ed -Value Start-Edit -Scope Global -Force -ErrorAction SilentlyContinue
 function edl
