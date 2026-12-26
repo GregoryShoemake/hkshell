@@ -159,6 +159,218 @@ function Get-Project ($get = "all")
 }
 New-Alias -name gprj -value Get-Project -Scope Global -Force
 
+function Set-TabColor 
+{
+    param(
+        [Parameter(Position = 0)]
+        [string]$Color,
+
+        [Parameter(Position = 1)]
+        [string]$Title
+    )
+
+    # 36 Curated Colors (Ordered so indices stay consistent)
+    $Palette = [ordered]@{
+        # Dark & Neutrals
+        "Obsidian"        = "0f172a"
+        "Charcoal"        = "18181b"
+        "Catppuccin Base" = "1e1e2e"
+        "Dracula Dark"    = "282a36"
+        "Nord Polar"      = "2e3440"
+        "Slate Gray"      = "475569"
+
+        # Reds & Pinks
+        "Blood Red"       = "991b1b"
+        "Crimson"         = "dc2626"
+        "Coral Red"       = "f43f5e"
+        "Hot Pink"        = "db2777"
+        "Neon Pink"       = "ec4899"
+        "Rosewater"       = "f5e0dc"
+
+        # Oranges & Yellows
+        "Burnt Orange"    = "c2410c"
+        "Tangerine"       = "f97316"
+        "Peach"           = "fab387"
+        "Amber Gold"      = "f59e0b"
+        "Sunflower"       = "eab308"
+        "Soft Yellow"     = "f9e2af"
+
+        # Greens & Teals
+        "Forest Green"    = "15803d"
+        "Emerald"         = "10b981"
+        "Lime Green"      = "84cc16"
+        "Pastel Mint"     = "a6e3a1"
+        "Deep Teal"       = "0f766e"
+        "Cyan"            = "06b6d4"
+
+        # Blues
+        "Midnight Blue"   = "1e3a8a"
+        "Cobalt Blue"     = "1d4ed8"
+        "Ocean Blue"      = "2563eb"
+        "Dodger Blue"     = "3b82f6"
+        "Sky Blue"        = "0ea5e9"
+        "Pastel Sky"      = "89dceb"
+
+        # Purples
+        "Deep Indigo"     = "3730a3"
+        "Indigo"          = "4f46e5"
+        "Royal Purple"    = "7c3aed"
+        "Vivid Violet"    = "9333ea"
+        "Orchid"          = "c084fc"
+        "Lavender"        = "b4befe"
+    }
+
+    # Helper to convert a 6-digit hex string into R, G, B integers
+    function Convert-HexToRgb([string]$Hex)
+    {
+        $Clean = $Hex.TrimStart('#')
+        if ($Clean -notmatch '^[0-9a-fA-F]{6}$')
+        {
+            return $null 
+        }
+        return @{
+            RHex = $Clean.Substring(0, 2)
+            GHex = $Clean.Substring(2, 2)
+            BHex = $Clean.Substring(4, 2)
+            R    = [Convert]::ToInt32($Clean.Substring(0, 2), 16)
+            G    = [Convert]::ToInt32($Clean.Substring(2, 2), 16)
+            B    = [Convert]::ToInt32($Clean.Substring(4, 2), 16)
+        }
+    }
+
+    $SelectedHex = $null
+    $ResetToDefault = $false
+
+    # 1. If -Color was passed directly
+    if (-not [string]::IsNullOrWhiteSpace($Color))
+    {
+        if ($Color -in @("default", "reset"))
+        {
+            $ResetToDefault = $true
+        } elseif ($Color -eq "random")
+        {
+            $RandomKey = ($Palette.Keys | Get-Random)
+            $SelectedHex = $Palette[$RandomKey]
+        } elseif ($Palette.Contains($Color))
+        {
+            $SelectedHex = $Palette[$Color]
+        } elseif ($Color -match '^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$')
+        {
+            $Hex = $Matches[1]
+            # Expand 3-digit shorthand (e.g. "f0a" -> "ff00aa") if needed
+            if ($Hex.Length -eq 3)
+            {
+                $Hex = "$($Hex[0])$($Hex[0])$($Hex[1])$($Hex[1])$($Hex[2])$($Hex[2])"
+            }
+            $SelectedHex = $Hex
+        } else
+        {
+            $SelectedHex = $Color.TrimStart('#')
+        }
+    }
+    # 2. If no -Color was passed, show the interactive 3-column indexed menu
+    else
+    {
+        $Keys         = @($Palette.Keys)
+        $RandomIndex  = $Keys.Count
+        $DefaultIndex = $Keys.Count + 1
+
+        $Items = [System.Collections.Generic.List[hashtable]]::new()
+
+        for ($i = 0; $i -lt $Keys.Count; $i++)
+        {
+            $Name  = $Keys[$i]
+            $Rgb   = Convert-HexToRgb $Palette[$Name]
+            $Plain = "[{0,2}] ■ {1}" -f $i, $Name
+            $Ansi  = "[{0,2}] `e[38;2;$($Rgb.R);$($Rgb.G);$($Rgb.B)m■ {1}`e[0m" -f $i, $Name
+            $Items.Add(@{ Plain = $Plain; Ansi = $Ansi })
+        }
+
+        $Items.Add(@{
+                Plain = "[{0,2}] 🎲 Random" -f $RandomIndex
+                Ansi  = "[{0,2}] `e[35m🎲 Random`e[0m" -f $RandomIndex
+            })
+        $Items.Add(@{
+                Plain = "[{0,2}] ↺  Default (Reset)" -f $DefaultIndex
+                Ansi  = "[{0,2}] `e[90m↺  Default (Reset)`e[0m" -f $DefaultIndex
+            })
+
+        $Cols     = 3
+        $ColWidth = 26
+        $Rows     = [Math]::Ceiling($Items.Count / $Cols)
+
+        Write-Host "`nSelect a tab color:" -ForegroundColor Cyan
+
+        for ($r = 0; $r -lt $Rows; $r++)
+        {
+            $Line = "  "
+            for ($c = 0; $c -lt $Cols; $c++)
+            {
+                $Idx = ($c * $Rows) + $r
+                if ($Idx -lt $Items.Count)
+                {
+                    $Item    = $Items[$Idx]
+                    $Padding = " " * [Math]::Max(1, ($ColWidth - $Item.Plain.Length))
+                    $Line   += $Item.Ansi + $Padding
+                }
+            }
+            Write-Host $Line
+        }
+
+        $Choice = Read-Host "`nEnter index"
+        if ($Choice -match '^\d+$')
+        {
+            $Idx = [int]$Choice
+            if ($Idx -ge 0 -and $Idx -lt $Keys.Count)
+            {
+                $SelectedHex = $Palette[$Keys[$Idx]]
+            } elseif ($Idx -eq $RandomIndex)
+            {
+                $SelectedHex = $Palette[($Keys | Get-Random)]
+            } elseif ($Idx -eq $DefaultIndex)
+            {
+                $ResetToDefault = $true
+            }
+        }
+
+        if (-not $SelectedHex -and -not $ResetToDefault)
+        {
+            Write-Warning "Invalid selection."
+            return
+        }
+    }
+
+    # Apply either the Default reset or the chosen hex color
+    if ($ResetToDefault)
+    {
+        if ($Project)
+        {
+            $Project.TabColor = $null
+        }
+        Write-Host "`e]104;264`a" -NoNewline
+    } else
+    {
+        $FinalRgb = Convert-HexToRgb $SelectedHex
+        if (-not $FinalRgb)
+        {
+            Write-Warning "Invalid hex color '$SelectedHex'. Use a 6-digit hex code like #1e1e2e."
+            return
+        }
+        if ($Project)
+        {
+            $Project.TabColor = $SelectedHex
+        }
+        Write-Host "`e]4;264;rgb:$($FinalRgb.RHex)/$($FinalRgb.GHex)/$($FinalRgb.BHex)`a" -NoNewline
+    }
+
+    # Optional: Also update the tab title if provided
+    if (-not [string]::IsNullOrWhiteSpace($Title))
+    {
+        $Host.UI.RawUI.WindowTitle = $Title
+    }
+}
+New-Alias -Name stc -Value Set-TabColor -Scope Global -Force -ErrorAction SilentlyContinue
+
 function Start-Project ($name)
 {
 
@@ -263,7 +475,13 @@ function Start-Project ($name)
         }
     }
     if($found)
-    { return 
+    { 
+        $Host.UI.RawUI.WindowTitle = "$($global:project.Name)"
+        if($Project.TabColor)
+        {
+            Set-TabColor -Color $Project.TabColor
+        }
+        return 
     }
     pr_debug "Project $name not found"
     $prompt =  "Project $name not found, create project in $global:projectsPath?"
@@ -339,6 +557,8 @@ No project is currently loaded
         { Invoke-Git -Action Save 
         }
     }
+    $Host.UI.RawUI.WindowTitle = ""
+    Set-TabColor -Color default
     $global:project = $null
     $ENV:PATH = $global:originalPath
     Import-Shortcuts
