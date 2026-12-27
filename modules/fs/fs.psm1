@@ -435,6 +435,12 @@ Copy-Item, Robocopy, Copy-SFTP
                     { $destination
                     }
                     ___debug "file:target:$target"
+                    $parent = Split-Path $target -Parent
+                    if($parent -and -not (Test-Path -LiteralPath $parent))
+                    {
+                        ___debug "file:creating parent:$parent"
+                        $null = New-Item -ItemType Directory -Path $parent -Force -ErrorAction Stop
+                    }
                     Copy-Item -LiteralPath $i.FullName -Destination $target -Force -ErrorAction Stop
                 }
 
