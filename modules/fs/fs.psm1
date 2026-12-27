@@ -152,184 +152,308 @@ function Invoke-NewItem ($path, [switch]$passthru, $left, $right)
     ___end
 }
 
-function LinuxRobocopy
+function m_robocopy
 {
-    param (
-        [string]$source,
-        [string]$destination,
-        [switch]$mirror
-    )
+    param([string]$source, [string]$destination, [switch]$mirror, [switch]$help, [switch]$confirm)
 
-    if(__isWindows)
+    ___start m_robocopy
+    ___debug "initial:source:$source"
+    ___debug "initial:destination:$destination"
+    ___debug "initial:mirror:$mirror"
+    ___debug "initial:help:$help"
+    ___debug "initial:confirm:$confirm"
+
+    if($help -or "$args" -eq "help" -or ($source -eq "help" -and -not $destination))
     {
-        if($mirror)
-        {
-            Robocopy $source $destination /MT /MIR /NFL /NDL /NJH /NJS /NC /NS > NUL 
+        ___debug "help:showing"
+        ___end
+        return @'
+## NAME
+m_robocopy - Copy the CONTENTS of a directory, on Windows or Linux.
+
+## SYNOPSIS
+m_robocopy [-source] <string> [-destination] <string> [-mirror] [-confirm] [-help]
+
+## PARAMETERS
+-source       Directory to copy from.
+-destination  Directory to copy into. Created if missing.
+-mirror       Make destination match source.
+              WARNING: DELETES files in destination that are not in source.
+-confirm      Asks y/N before copying.
+-help         Shows this text. "m_robocopy help" also works.
+
+## TOOLS USED
+Windows       Robocopy /E or /MIR
+Linux         cp -a, or rsync -a --delete with -mirror
+
+## EXAMPLES
+m_robocopy C:\src D:\backup
+m_robocopy /home/hks/src /mnt/backup -mirror -confirm
+'@
+    }
+
+    if(-not $source -or -not $destination)
+    {
+        Write-Error "m_robocopy: -source and -destination are required."
+        ___end
+        return
+    }
+
+    if(-not (Test-Path -LiteralPath $source -PathType Container))
+    {
+        Write-Error "m_robocopy: source is not a directory: $source"
+        ___end
+        return
+    }
+
+    if($confirm)
+    {
+        $warning = if($mirror)
+        { " (MIRROR: may delete files in the destination)" 
         } else
+        { "" 
+        }
+        $answer = Read-Host "Copy '$source' -> '$destination'$warning [y/N]"
+        ___debug "confirm:answer:$answer"
+        if($answer -notmatch '^\s*y(es)?\s*$')
         {
-            Robocopy $source $destination /MT /E /NFL /NDL /NJH /NJS /NC /NS > NUL 
+            ___debug "confirm:skipped"
+            ___end
+            return
         }
     }
 
-    if ($mirror)
+    if(__isWindows)
     {
-        # To mirror directories, you could use rsync instead of cp
-        rsync -a --delete "$source/" "$destination"
+        $mode = if($mirror)
+        { '/MIR' 
+        } else
+        { '/E' 
+        }
+        ___debug "windows:Robocopy mode:$mode"
+        $null = Robocopy $source $destination /MT $mode /NFL /NDL /NJH /NJS /NC /NS
+        $code = $LASTEXITCODE
+        ___debug "windows:exit:$code"
+        if($code -ge 8)
+        { Write-Error "m_robocopy: Robocopy failed ($code): $source -> $destination"
+        } else
+        { $global:LASTEXITCODE = 0
+        }
+    } elseif(__isLinux)
+    {
+        if($mirror -and -not (Get-Command rsync -ErrorAction SilentlyContinue))
+        {
+            Write-Error "m_robocopy: rsync is required for -mirror."
+            ___end
+            return
+        }
+
+        try
+        {
+            ___debug "linux:ensuring destination:$destination"
+            $null = New-Item -ItemType Directory -Path $destination -Force -ErrorAction Stop
+
+            if($mirror)
+            {
+                ___debug "linux:rsync -a --delete"
+                rsync -a --delete "$source/" "$destination/"
+            } else
+            {
+                # "/." copies the contents, matching Robocopy /E
+                ___debug "linux:cp -a"
+                cp -a "$source/." "$destination"
+            }
+            ___debug "linux:exit:$LASTEXITCODE"
+            if($LASTEXITCODE -ne 0)
+            { Write-Error "m_robocopy: copy failed ($LASTEXITCODE): $source -> $destination"
+            }
+        } catch
+        {
+            ___debug "error:$($_.Exception.Message)"
+            Write-Error $_
+        }
     } else
     {
-        # Use cp to copy the contents of the directory
-        cp -r "$source" "$destination"
+        Write-Error "m_robocopy: unsupported platform."
     }
+
+    ___end
 }
 
-function m_copy ($path, $destination, [switch] $mirror, [switch] $passthru, [switch]$help)
+function m_copy
 {
-    
-    ___start m_copy 
+    param($path, $destination, [switch]$mirror, [switch]$passthru, [switch]$help, [switch]$confirm)
+
+    ___start m_copy
     ___debug "initial:path:$path"
     ___debug "initial:destination:$destination"
     ___debug "initial:mirror:$mirror"
     ___debug "initial:passthru:$passthru"
     ___debug "initial:help:$help"
+    ___debug "initial:confirm:$confirm"
+    ___debug "initial:args:$args"
 
-    if($help -or $("$args" -eq "help"))
+    # "m_copy help" binds "help" to $path, so check that too
+    if($help -or "$args" -eq "help" -or ("$path" -eq "help" -and -not $destination))
     {
-        return '
----
-
+        ___debug "help:showing"
+        ___end
+        return @'
 ## NAME
-`m_copy` - Copy files and directories with optional mirroring and passthru capabilities.
+m_copy - Copy files and directories, locally or over SFTP.
 
 ## SYNOPSIS
-```powershell
-m_copy [-path] <string[]> [-destination] <string[]> [-mirror] [-passthru] [-help]
-```
-
-## DESCRIPTION
-The `m_copy` function copies files and directories from a source path to a destination path. It supports multiple paths and destinations, optional mirroring of the directory structure, and passthru functionality to return the copied item.
+m_copy [-path] <string[]> [-destination] <string[]> [-mirror] [-passthru] [-confirm] [-help]
 
 ## PARAMETERS
+-path         Source(s). Wildcards allowed. user@host:path is treated as remote.
+-destination  Target(s). Every source is copied to every destination.
+-mirror       Directories only. Makes <destination>/<name> match the source.
+              WARNING: DELETES files in the target that are not in the source.
+-passthru     Returns the copied item(s). Local copies only.
+-confirm      Asks y/N before each source/destination pair.
+-help         Shows this text. "m_copy help" also works.
 
-- **-path** `<string[]>`
-    Specifies the source path(s) of the item(s) to copy. This parameter is required.
-
-- **-destination** `<string[]>`
-    Specifies the destination path(s) where the item(s) will be copied to. This parameter is required.
-
-- **-mirror** `[switch]`
-    If specified, the directory structure is mirrored at the destination using `Robocopy /MIR`.
-
-- **-passthru** `[switch]`
-    If specified, the function returns the copied item.
-
-- **-help** `[switch]`
-    Displays help information about the `m_copy` function.
+## BEHAVIOR
+Directory       Copied INTO the destination as <destination>/<name>.
+                Robocopy on Windows, LinuxRobocopy on Linux.
+File            Copy-Item -Force (overwrites). A destination ending in / or \
+                is created if missing. -mirror is ignored.
+Remote (SFTP)   Uses Copy-SFTP. -mirror and -passthru are ignored.
 
 ## EXAMPLES
+m_copy C:\source\file.txt C:\destination\
+m_copy C:\source\dir D:\backup -mirror -confirm
+m_copy a.txt, b.txt D:\one, D:\two
+$item = m_copy C:\source\file.txt C:\destination\ -passthru
+m_copy C:\source\file.txt hks@hkscenter://home/hks/
 
-### Example 1: Basic Copy
-```powershell
-m_copy -path "C:\source\file.txt" -destination "C:\destination\"
-```
-Copies `file.txt` from `C:\source\` to `C:\destination\`.
-
-### Example 2: Mirroring a Directory
-```powershell
-m_copy -path "C:\source\dir" -destination "C:\destination\" -mirror
-```
-Mirrors the directory `dir` from `C:\source\` to `C:\destination\`.
-
-### Example 3: Passthru Return
-```powershell
-$item = m_copy -path "C:\source\file.txt" -destination "C:\destination\" -passthru
-```
-Copies `file.txt` and returns the copied item.
-
-## NOTES
-- The function supports multiple source paths and multiple destination paths. If either is an array, the function performs the copy operation for each combination of source and destination.
-- If the source or destination indicates an SFTP path, the `Copy-SFTP` helper function is used for the transfer.
-- The `Robocopy` tool is utilized for efficient copying and mirroring operations for local paths.
-- Debug messages are output using `___debug` for tracing the function`s execution.
-
-## DEBUGGING
-Debugging information is logged at various points in the function to trace the input parameters and the internal state. These messages can be used to diagnose issues during execution.
-
-## RETURN VALUE
-When the `-passthru` switch is used, the function returns the copied item as a `FileInfo` or `DirectoryInfo` object.
+## ERRORS
+Missing arguments, missing sources and Robocopy exit codes of 8 or higher
+are reported with Write-Error.
 
 ## AUTHOR
 Atypic, your chill hipster coder master.
 
 ## SEE ALSO
-- `Copy-Item`
-- `Robocopy`
-- `Copy-SFTP`
-
----
-        '
+Copy-Item, Robocopy, Copy-SFTP
+'@
     }
 
-    if($path -is [System.Array])
+    if(-not $path -or -not $destination)
     {
-        foreach ($p_ in $path)
+        Write-Error "m_copy: -path and -destination are required. See m_copy -help."
+        ___end
+        return
+    }
+
+    # Fan out arrays, then stop so the arrays are not processed again
+    if($path -is [System.Array] -or $destination -is [System.Array])
+    {
+        ___debug "fanout:sources:$(@($path).Count) destinations:$(@($destination).Count)"
+        foreach ($p_ in @($path))
         {
-            m_copy -path $p_ -destination $destination -mirror:$mirror -passthru:$passthru
+            foreach ($d_ in @($destination))
+            {
+                ___debug "fanout:$p_ -> $d_"
+                m_copy -path $p_ -destination $d_ -mirror:$mirror -passthru:$passthru -confirm:$confirm
+            }
+        }
+        ___end
+        return
+    }
+
+    $remote = '^[^\\/:]+@[^\\/:]+:'
+    $srcRemote = "$path" -match $remote
+    $dstRemote = "$destination" -match $remote
+    ___debug "remote:source:$srcRemote destination:$dstRemote"
+
+    # Do not run remote specs through Get-Path
+    if(-not $srcRemote)
+    {
+        $resolved = Get-Path $path
+        if($resolved)
+        { $path = $resolved 
         }
     }
-    if($destination -is [System.Array])
+    if(-not $dstRemote)
     {
-        foreach ($d_ in $destination)
-        {
-            m_copy -path $path -destination $d_ -mirror:$mirror -passthru:$passthru
+        $resolved = Get-Path $destination
+        if($resolved)
+        { $destination = $resolved 
         }
     }
-    $path = Get-Path $path
-    $destination = Get-Path $destination
-
     ___debug "path:$path"
     ___debug "destination:$destination"
+
+    if($confirm)
+    {
+        $warning = if($mirror)
+        { " (MIRROR: may delete files in the target)" 
+        } else
+        { "" 
+        }
+        $answer = Read-Host "Copy '$path' -> '$destination'$warning [y/N]"
+        ___debug "confirm:answer:$answer"
+        if($answer -notmatch '^\s*y(es)?\s*$')
+        {
+            ___debug "confirm:skipped"
+            ___end
+            return
+        }
+    }
+
+    $results = @()
     try
     {
-        $i = Get-Item $path -Force -ErrorAction Stop
-        if($destination -match "(.+?)@(.+?):")
+        if($srcRemote -or $dstRemote)
         {
+            ___debug "sftp:start"
+            $null = Import-HKShell remote
             Copy-SFTP $path -> $destination
-        } elseif($i.psIsContainer)
-        {
-            if(__isLinux)
-            {
-                LinuxRobocopy -source $i.FullName -destination "$destination/$($i.Name)" -mirror:$mirror
-            } elseif (__isWindows)
-            {
-                if($mirror)
-                {
-                    Robocopy $i.FullName "$destination/$($i.Name)" /MT /MIR /NFL /NDL /NJH /NJS /NC /NS > NUL 
-                } else
-                {
-                    Robocopy $i.FullName "$destination/$($i.Name)" /MT /E /NFL /NDL /NJH /NJS /NC /NS > NUL 
-                }
-            }
-            if($passthru)
-            { return ___return $(Get-Item $destination -Force) 
-            }
+            ___debug "sftp:returned"
         } else
         {
-            Copy-Item -Path $i.FullName -Destination $destination -Force
-            if($passthru)
-            { return ___return $(Get-Item "$destination\$($i.name)" -Force) 
+            foreach ($i in @(Get-Item $path -Force -ErrorAction Stop))
+            {
+                ___debug "item:$($i.FullName) container:$($i.PSIsContainer)"
+                if($i.PSIsContainer)
+                {
+                    $target = Join-Path $destination $i.Name
+                    ___debug "dir:target:$target"
+                    m_robocopy -source $i.FullName -destination $target -mirror:$mirror
+                } else
+                {
+                    if("$destination" -match '[\\/]$' -and -not (Test-Path -LiteralPath $destination))
+                    {
+                        ___debug "file:creating:$destination"
+                        $null = New-Item -ItemType Directory -Path $destination -Force -ErrorAction Stop
+                    }
+                    $target = if(Test-Path -LiteralPath $destination -PathType Container)
+                    { Join-Path $destination $i.Name
+                    } else
+                    { $destination
+                    }
+                    ___debug "file:target:$target"
+                    Copy-Item -LiteralPath $i.FullName -Destination $target -Force -ErrorAction Stop
+                }
+
+                ___debug "copied:$($i.FullName) -> $target"
+                if($passthru)
+                { $results += Get-Item -LiteralPath $target -Force -ErrorAction Stop
+                }
             }
         }
     } catch
     {
-        #copy-sftp $(gtp 62) -> hks@hkscenter://home/hks/
-        if($path -match "(.+?)@(.+?):")
-        {
-            $null = Import-HKShell remote
-            Copy-SFTP $path -> $destination
-        } else
-        {
-            Write-Error $_
-        }
+        ___debug "error:$($_.Exception.Message)"
+        Write-Error $_
+    }
+
+    if($passthru -and $results)
+    {
+        ___debug "return:count:$($results.Count)"
+        return ___return $results
     }
     ___end
 }
@@ -727,15 +851,22 @@ function Invoke-MoveItem ([string]$path, [int]$index = -1, [switch]$force, [swit
         $path = "$pwd"
     }
     $path = Get-Path $path
-    $clip_ITEM = Get-Item $global:clip[$index]
-    if($clip_ITEM.psIsContainer)
+    $src = (Get-Item $global:clip[$index] -Force).FullName
+    $target = Join-Path $path (Split-Path $src -Leaf)
+    if($target -eq $src -or $target.StartsWith("$src$([IO.Path]::DirectorySeparatorChar)"))
     {
-        m_copy $global:clip[$index] "$path\$(Split-Path $global:clip[$index] -Leaf)"
-    } else
-    {
-        m_copy $global:clip[$index] $path
+        Write-Error "Cannot move '$src' onto or into itself"
+        ___end
+        return
     }
-    Remove-Item $global:clip[$index] -Force -Recurse
+    $errorBefore = $Error[0]
+    m_copy $src $path
+    if($Error[0] -ne $errorBefore -or -not (Test-Path -LiteralPath $target))
+    {
+        ___end
+        return
+    }
+    Remove-Item -LiteralPath $src -Force -Recurse
     if($removeItemFromClip)
     {
         if($global:clip.count -eq 1)
@@ -777,7 +908,13 @@ function Invoke-LinkItem ([string]$path, [int]$index = -1, [switch]$force, [swit
         $path = "$pwd"
     }
     $path = Get-Path $path
-    New-Symlink $global:clip[$index] "$path\$(Split-Path $global:clip[$index] -Leaf)"
+    $errorBefore = $Error[0]
+    New-Symlink $global:clip[$index] (Join-Path $path (Split-Path $global:clip[$index] -Leaf))
+    if($Error[0] -ne $errorBefore)
+    {
+        ___end
+        return
+    }
 
     if($removeItemFromClip)
     {
@@ -817,27 +954,20 @@ function Invoke-CopyItem ([string]$path, [int]$index = -1, [switch]$force, [swit
         $path = "$pwd"
     }
     $path = Get-Path $path
-    $clip_ITEM = Get-Item $global:clip[$index]
-    if($clip_ITEM.psIsContainer)
+    $src = (Get-Item $global:clip[$index] -Force).FullName
+    $target = Join-Path $path (Split-Path $src -Leaf)
+    if($target -eq $src -or $target.StartsWith("$src$([IO.Path]::DirectorySeparatorChar)"))
     {
-        m_copy $global:clip[$index] "$path\$(Split-Path $global:clip[$index] -Leaf)"
-    } else
-    {
-        m_copy $global:clip[$index] $path
+        Write-Error "Cannot copy '$src' onto or into itself"
+        ___end
+        return
     }
-    if($removeItemFromClip)
+    $errorBefore = $Error[0]
+    m_copy $src $path
+    if($Error[0] -ne $errorBefore)
     {
-        if($global:clip.count -eq 1)
-        {
-            $global:clip = $null
-            return ___return
-        }
-        if($global:clip.count -eq 2)
-        {
-            $global:clip = @($global:clip[1-$index])
-            return ___return
-        }
-        $global:clip = __truncate -array $global:clip -indexAndDepth @($index, 1)
+        ___end
+        return
     }
     ___end
 }
