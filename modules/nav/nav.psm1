@@ -1570,10 +1570,20 @@ function Get-PathPipe
     return ___return $(Get-Path $pipe)
 }
 
-function ConvertTo-LixuxPathDelimiter ($path)
+function ConvertTo-LixuxPathDelimiter ($path, [switch]$help)
 {
     ___start 'ConvertTo-LixuxPathDelimiter'
-    return ___return $($path -replace "\\","/")
+    ___debug "initial:path:$path"
+
+    if($help)
+    {
+        ___end
+        return "ConvertTo-LixuxPathDelimiter [-path] <string[]> [-help]`nReplaces every \ with /. Accepts one path or an array."
+    }
+
+    $result = $path -replace "\\","/"
+    ___debug "result:$result"
+    return ___return $result
 }
 
 function Get-DosPath
@@ -1584,42 +1594,49 @@ function Get-DosPath
     )
 
     ___start Get-DosPath
+    ___debug "initial:FilePath:$FilePath"
+
+    if(-not (__isWindows))
+    {
+        ___end
+        Write-Error "Get-DosPath: DOS short paths only exist on Windows."
+        return
+    }
 
     try
     {
-        # Check if the file exists
-        if (-Not (Test-Path -Path $FilePath))
-        {
-            ___end
-            throw "File or directory not found: $FilePath"
+        if(-not (Test-Path -LiteralPath $FilePath))
+        { throw "File or directory not found: $FilePath"
         }
+        # .NET and Win32 don't follow PowerShell's current location
+        $full = (Resolve-Path -LiteralPath $FilePath).ProviderPath
+        ___debug "full:$full"
 
-        # Load the kernel32 DLL
         $signature = @"
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-        public static extern int GetShortPathName(
-            string lpszLongPath,
-            System.Text.StringBuilder lpszShortPath,
-            int cchBuffer);
+[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+public static extern int GetShortPathName(
+    string lpszLongPath,
+    System.Text.StringBuilder lpszShortPath,
+    int cchBuffer);
 "@
         Add-Type -MemberDefinition $signature -Name Win32Utils -Namespace Win32
 
-        # Prepare the buffer to receive the short path name
         $shortPath = New-Object System.Text.StringBuilder 260
-
-        # Call the GetShortPathName function and retrieve the short path
-        [Win32.Win32Utils]::GetShortPathName($FilePath, $shortPath, $shortPath.Capacity) | Out-Null
-
-        # Check if the operation was successful
-        if ($shortPath.Length -eq 0)
+        $length = [Win32.Win32Utils]::GetShortPathName($full, $shortPath, $shortPath.Capacity)
+        if($length -gt $shortPath.Capacity)
         {
-            ___end
-            throw "Could not retrieve short path name for file: $FilePath"
+            ___debug "buffer:growing to $length"
+            $shortPath = New-Object System.Text.StringBuilder $length
+            $length = [Win32.Win32Utils]::GetShortPathName($full, $shortPath, $shortPath.Capacity)
         }
-        ___end
+        if($length -eq 0)
+        { throw "Could not retrieve short path name for: $full"
+        }
 
-        # Return the short path
-        return $(Set-ExtensionLowercase($shortPath.ToString())).replace("\\", "/")
+        $result = (Set-ExtensionLowercase $shortPath.ToString()).Replace("\", "/")
+        ___debug "result:$result"
+        ___end
+        return $result
     } catch
     {
         ___end
@@ -1631,281 +1648,306 @@ function Get-Path
 {
     [CmdletBinding()]
     param (
-        [Parameter()]
         [switch]$exists,
-        [Parameter()]
         [switch]$notexists,
-        [Parameter()]
+        [Alias('c')]
         [switch]$clip,
-        [Parameter()]
         [switch]$ignoreSymlink,
-        [Parameter()]
         [switch]$dosFormat,
+        [switch]$help,
+        [switch]$confirm,
         [Parameter(ValueFromRemainingArguments)]
         $a_
     )
 
-    $resolve = !$ignoreSymlink
     ___start Get-Path
-    ___debug "exists:$exists"
-    ___debug "notexists:$notexists"
-    ___debug "clip:$clip"
-    ___debug "resolve:$resolve"
-    ___debug "a_:.$a_."
+    $resolve = !$ignoreSymlink
+    # Remaining arguments arrive as a List, so flatten to a real array
+    $paths = @($a_ | ForEach-Object { $_ })
+    ___debug "exists:$exists notexists:$notexists clip:$clip"
+    ___debug "resolve:$resolve dosFormat:$dosFormat confirm:$confirm help:$help"
+    ___debug "count:$($paths.Count) a_:.$paths."
 
-    if($dosFormat -and $(__IsWindows))
+    if($help -or ($paths.Count -eq 1 -and "$($paths[0])" -eq "help" -and -not (Test-Path help)))
     {
+        ___debug "help:showing"
         ___end
-        return Get-DosPath $(Get-Path -exists:$exists -notexists:$notexists -clip:$clip -ignoreSymlink:$ignoreSymlink -a $a_)
-    }
+        return @'
+## NAME
+Get-Path - Resolve a path, index, query result or volume spec to a full path.
 
-    if($($null -eq $a_) -or $("$a_" -eq ""))
-    {
-        $items = Get-ChildItem -Path "$PWD" -Force | Where-Object { $_.PSIsContainer }
-        $index = __choose_item $items -substringLeft
-        $a_ = $items[$index].FullName
-    }
+## SYNOPSIS
+Get-Path [[-a_] <object[]>] [-exists|-notexists] [-clip] [-ignoreSymlink]
+         [-dosFormat] [-confirm] [-help]
 
+## INPUT
+(nothing)        Pick a folder in the current directory.
+path             Existing paths resolve to full paths. Others are normalized.
+file/dir object  Its full path.
+3 or f           Item by index (f = first) from QueryResult or current directory.
+text             Name match against QueryResult, if set.
+m:<regex>        Matching names in the current directory, joined by ";".
+vol::LABEL::path Path on the volume with that label.
+
+## PARAMETERS
+-exists          Returns True/False.
+-notexists       Returns True/False, inverted.
+-clip, -c        Copies the result to the clipboard instead of returning it.
+-ignoreSymlink   Returns the link itself, not its target.
+-dosFormat       Windows path format (Windows only).
+-confirm         Asks y/N before overwriting the clipboard.
+-help            Shows this text.
+'@
+    }
 
     if($exists -and $notexists)
     {
-        Write-Host "!_Cannot use the EXISTS and NOTEXISTS switches simultaneously_____!`n`n$_`n" -ForegroundColor Red
+        Write-Error "Get-Path: -exists and -notexists cannot be used together."
         ___end
         return
     }
 
-    if($a_ -is [System.Array])
-    { 
-        ___end
-        return ___return $($a_ | ForEach-Object {
-                if($exists)
-                {  Test-Path $a_ 
-                } elseif($notexists)
-                { !(Test-Path $a_) 
-                } else
-                { Get-Path $_ 
-                }
-            }
-        ) 
-    }
-
-    $doesExist = Test-Path $a_
-
-    if($exists)
-    { return ___return $doesExist 
-    }
-    if($notexists)
-    { return ___return $(!$doesExist) 
-    }
-
-    $l_ = "$(Get-Location)"
-    ___Debug "l_:$PWD"
-    switch ($a_)
-    { 
-        { $doesExist }
-        { 
-            ___debug "Relative path passed is valid: $_"
-            try
-            {
-                $item = Get-Item $_ -Force -ErrorAction Stop
-            } catch
-            {
-                Write-Host "Path exists, but cannot read object" -ForegroundColor Red
-                return ___return
-            }
-            $isSym = Test-IsSymLink $item
-            $isReg = $item.PSProvider.Name -eq "Registry"
-            ___debug "isSym:$isSym"
-            ___debug "isReg:$isReg"
-            if($isSym -and $resolve)
-            { $res = $item.ResolvedTarget 
-            } elseif($isReg)
-            { $res = $item.Name 
-            } else
-            { $res = $item.FullName 
-            }
-            if($null -eq $res)
-            { $res = $item.name 
-            }
-            $res = $res -replace "HKEY_LOCAL_MACHINE", "HKLM:" -replace "HKEY_CURRENT_USER", "HKCU:"
-            if ($clip)
-            { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $res) 
-            } else
-            { return ___return $(ConvertTo-LixuxPathDelimiter $res) 
-            }
+    if($paths.Count -eq 0 -or ($paths.Count -eq 1 -and "$($paths[0])" -eq ""))
+    {
+        ___debug "choose:prompting"
+        $items = @(Get-ChildItem -Path "$PWD" -Force | Where-Object { $_.PSIsContainer })
+        $index = if($items)
+        { __choose_item $items -substringLeft 
         }
-        { $null -ne $global:QueryResult }
+        ___debug "choose:index:$index"
+        if($null -eq $index -or $index -lt 0 -or $index -ge $items.Count)
         {
-            ___debug "Parsing Query Results"
-            $in = $_
-            if($in -match "^([0-9]+|f)$")
+            ___debug "choose:nothing selected"
+            ___end
+            return
+        }
+        $paths = @($items[$index].FullName)
+    }
+
+    $result = $null
+    $convert = $true
+
+    if($paths.Count -gt 1)
+    {
+        ___debug "multi:resolving each"
+        $result = @($paths | ForEach-Object {
+                Get-Path -exists:$exists -notexists:$notexists -ignoreSymlink:$ignoreSymlink -dosFormat:$dosFormat -a_ $_
+            })
+        # Items are already converted
+        $convert = $false
+    } elseif($exists -or $notexists)
+    {
+        $found = [bool](Test-Path $paths[0])
+        ___debug "test:found:$found"
+        ___end
+        return ___return ($found -ne [bool]$notexists)
+    } else
+    {
+        $in = $paths[0]
+        $l_ = "$(Get-Location)"
+        ___debug "l_:$l_"
+
+        switch ($in)
+        {
+            { $_ -is [System.IO.FileSystemInfo] }
             {
-                ___debug "Returning index of query results: i = $in"
-                if($in -match "^f$")
-                {$in = 0
-                } 
-                $in = $([int]$in) 
-                if($global:QueryResult.length -le $in)
-                { 
-                    Write-Host "Out of index for QueryResults: $in out of $(Query.Length)" -ForegroundColor Red
-                    return ___return
+                ___debug "case:System.IO object"
+                $result = if($resolve -and (Test-IsSymLink $_) -and $_.ResolvedTarget)
+                { $_.ResolvedTarget
+                } else
+                { $_.FullName
                 }
-                $in = $global:QueryResult[$in]
-                $global:QueryResult = $null
-                return ___return $(ConvertTo-LixuxPathDelimiter $in.FullName)
+                break
             }
-            foreach ($s in $global:QueryResult)
+            { Test-Path $_ }
             {
-                ___debug "Iterating through query results: current = $s"
-                $replaced = $s
-                if ($replaced.name -match $in)
+                ___debug "case:existing path:$_"
+                try
                 {
-                    if ($null -eq $arr)
-                    { $arr = @($s) 
+                    # Literal first, so names with [ ] work
+                    $found = if(Test-Path -LiteralPath $_)
+                    { @(Get-Item -LiteralPath $_ -Force -ErrorAction Stop)
                     } else
-                    { $arr += $s 
+                    { @(Get-Item $_ -Force -ErrorAction Stop)
                     }
+                } catch
+                {
+                    Write-Error "Get-Path: path exists but cannot be read: $_"
+                    break
                 }
+                $result = @(foreach($item in $found)
+                    {
+                        $isSym = Test-IsSymLink $item
+                        $isReg = $item.PSProvider.Name -eq "Registry"
+                        ___debug "item:$item isSym:$isSym isReg:$isReg"
+                        $res = if($isSym -and $resolve)
+                        { $item.ResolvedTarget 
+                        } elseif($isReg)
+                        { $item.Name 
+                        } else
+                        { $item.FullName 
+                        }
+                        if(-not $res)
+                        { $res = $item.Name 
+                        }
+                        $res -replace "HKEY_LOCAL_MACHINE", "HKLM:" -replace "HKEY_CURRENT_USER", "HKCU:"
+                    })
+                break
             }
-            if ($null -ne $arr)
+            { $null -ne $global:QueryResult }
             {
-                if($arr.length -eq 1)
-                { $in = $arr[0].fullname 
-                } elseif ($arr.length -gt 1)
+                $query = @($global:QueryResult)
+                ___debug "case:query results:count:$($query.Count)"
+                if($_ -match "^([0-9]+|f)$")
+                {
+                    $i = if($_ -eq "f")
+                    { 0 
+                    } else
+                    { [int]"$_" 
+                    }
+                    ___debug "query:index:$i"
+                    if($i -ge $query.Count)
+                    {
+                        Write-Error "Get-Path: index $i out of range for $($query.Count) query results."
+                        break
+                    }
+                    $result = $query[$i].FullName
+                    $global:QueryResult = $null
+                    break
+                }
+                # Fall back to a literal match if the input is not valid regex
+                $pattern = "$_"
+                try
+                { $null = [regex]::new($pattern) 
+                } catch
+                { $pattern = [regex]::Escape($pattern) 
+                }
+                $found = @($query | Where-Object { $_.Name -match $pattern })
+                ___debug "query:pattern:$pattern matches:$($found.Count)"
+                if($found.Count -eq 1)
+                {
+                    $result = $found[0].FullName
+                } elseif($found.Count -gt 1)
                 {
                     Write-Host "`nMultiple matches found:"
-                    $i = 0
-                    foreach ($p in $arr)
-                    {
-                        Write-Host "[$i] $($p.fullname)"
-                        $i++
+                    for($i = 0; $i -lt $found.Count; $i++)
+                    { Write-Host "[$i] $($found[$i].FullName)"
                     }
-                    $i = [int](Read-Host "Pick index of desired path")
-                    $in = $arr[$i].$fullname
+                    $pick = Read-Host "Pick index of desired path"
+                    ___debug "query:pick:$pick"
+                    if($pick -notmatch '^\d+$' -or [int]$pick -ge $found.Count)
+                    {
+                        Write-Error "Get-Path: invalid selection '$pick'."
+                        break
+                    }
+                    $result = $found[[int]$pick].FullName
                 }
-            }
-            if($null -ne $in)
-            {
-                $global:QueryResult = $null
-                return ___return $(ConvertTo-LixuxPathDelimiter $in)
-            }
-        }
-
-        { ($_ -is [System.IO.FileInfo]) -or ($_ -is [System.IO.DirectoryInfo]) }
-        {
-            ___debug "System.IO object passed, returning literal path"
-            $isSym = Test-IsSymLink $_
-            $isReg = $_.PSProvider.Name -eq "Registry"
-            if($isSym -and $resolve)
-            {
-                if ($clip)
-                { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $_.ResolvedTarget) 
-                } else
-                { return ___return $(ConvertTo-LixuxPathDelimiter $_.ResolvedTarget) 
-                } 
-            } elseif($isReg)
-            {
-                if ($clip)
-                { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $_.Name) 
-                } else
-                { return ___return $(ConvertTo-LixuxPathDelimiter $_.Name) 
-                } 
-            } else
-            {
-                if ($clip)
-                { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $_.FullName) 
-                } else
-                { return ___return $(ConvertTo-LixuxPathDelimiter $_.FullName) 
-                } 
-            }
-        }
-        { $_ -match "^m:.+$" }
-        { 
-
-            $regex = $($_ -split ":")[1]
-            ___debug "Checking current directory for name matching regex: $regex"
-            Get-ChildItem $l_ -Force | Where-Object { $_.name -match $regex } | Foreach-Object {
-                if($null -eq $res)
-                { $res = @($_.fullname) 
-                } else
-                { $res += ";$($_.fullname)" 
+                if($result)
+                {
+                    $global:QueryResult = $null
+                    break
                 }
+                # No match: let the cases below try
             }
-            if ($clip)
-            { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $res) 
-            } else
-            { return ___return $(ConvertTo-LixuxPathDelimiter $res) 
-            }
-        }
-        { $_ -match "^([0-9]+|f)$" }
-        { 
-            ___debug "Checking current directory for index: $_"
-            if($_ -eq "f")
-            { $_ = "0" 
-            }
-            $res = $(Get-ChildItem $l_ -Force)[$([int]$_)]
-            $isSym = Test-IsSymLink $res
-            ___debug "isSym:$isSym"
-            ___debug "PSProvider:$($res.PSProvider)"
-            $isReg = $res.PSProvider.Name -eq "Registry"
-            ___debug "IsReg:$isReg"
-            if($isSym -and $resolve)
+            { $_ -match "^m:.+$" }
             {
-                if ($clip)
-                { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $res.ResolvedTarget) 
-                } else
-                { return ___return $(ConvertTo-LixuxPathDelimiter $res.ResolvedTarget) 
-                } 
-            } elseif($isReg)
+                $regex = ($_ -split ":", 2)[1]
+                ___debug "case:name regex:$regex"
+                $names = @(Get-ChildItem -LiteralPath $l_ -Force | Where-Object { $_.Name -match $regex } | ForEach-Object { $_.FullName })
+                ___debug "regex:matches:$($names.Count)"
+                if($names)
+                { $result = $names -join ";" 
+                }
+                break
+            }
+            { $_ -match "^([0-9]+|f)$" }
             {
-                if ($clip)
-                { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $res.Name) 
+                $i = if($_ -eq "f")
+                { 0 
                 } else
-                { return ___return $(ConvertTo-LixuxPathDelimiter $res.Name) 
-                } 
-            } else
+                { [int]"$_" 
+                }
+                $children = @(Get-ChildItem -LiteralPath $l_ -Force)
+                ___debug "case:index:$i of $($children.Count)"
+                if($i -ge $children.Count)
+                {
+                    Write-Error "Get-Path: index $i out of range for current directory."
+                    break
+                }
+                $item = $children[$i]
+                $result = if($resolve -and (Test-IsSymLink $item) -and $item.ResolvedTarget)
+                { $item.ResolvedTarget
+                } else
+                { $item.FullName
+                }
+                break
+            }
+            { $_ -match "vol::(.+)::(.+)" }
             {
-                if ($clip)
-                { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $res.FullName) 
-                } else
-                { return ___return $(ConvertTo-LixuxPathDelimiter $res.FullName) 
-                } 
+                ___debug "case:volume:$_"
+                $vol = n_match $_ "vol::(.+)::(.+)" -getMatch -index 1
+                $rest = n_match $_ "vol::(.+)::(.+)" -getMatch -index 2
+                $letter = Get-Volume | Where-Object { $_.FileSystemLabel -eq $vol } | Select-Object -First 1 -ExpandProperty DriveLetter
+                ___debug "volume:label:$vol letter:$letter"
+                if(-not $letter)
+                {
+                    Write-Error "Get-Path: no drive letter for volume '$vol'."
+                    break
+                }
+                $result = "${letter}:$rest" -replace "(?!^)\\\\","\" -replace "\\","/"
+                $convert = $false
+                break
             }
-        }
-        { $_ -match "vol::(.+)::(.+)"}
-        {
-            ___debug "Parsing for volume: $_"
-            $vol = n_match $_ "vol::(.+)::(.+)" -getMatch -index 1
-            $path = n_match $_ "vol::(.+)::(.+)" -getMatch -index 2
-            $res =  "$(Get-Volume | Where-Object {$_.FileSystemLabel -eq $vol } | Select-Object -ExpandProperty DriveLetter ):$path"
-            $res = $res -replace "(?!^)\\\\","\" -replace "\\","/"
-            ___debug "res:$res"
-            if ($clip)
-            { Set-Clipboard $res 
-            } else
-            { return ___return $res 
+            Default
+            {
+                ___debug "case:unresolved path:$_"
+                $result = $_ -replace "(?!^)\\\\","\" -replace "\\","/" -replace "HKEY_LOCAL_MACHINE", "HKLM:" -replace "HKEY_CURRENT_USER", "HKCU:"
             }
-        }
-        { !(Test-Path $_) }
-        {
-            ___debug "Relative path passed may be invalid: $_"
-            $res =  $_ -replace "(?!^)\\\\","\" -replace "\\","/"
-            $res = $res -replace "HKEY_LOCAL_MACHINE", "HKLM:" -replace "HKEY_CURRENT_USER", "HKCU:"
-            if ($clip)
-            { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $res) 
-            } else
-            { return ___return $(ConvertTo-LixuxPathDelimiter $res) 
-            }
-        }
-        Default
-        { if($clip)
-            { Set-Clipboard $(ConvertTo-LixuxPathDelimiter $l_) 
-            } else
-            { return ___return $(ConvertTo-LixuxPathDelimiter $l_) 
-            } 
         }
     }
-    ___end
+
+    if($null -eq $result -or "$result" -eq "")
+    {
+        ___debug "result:none"
+        ___end
+        return
+    }
+
+    if($convert)
+    { $result = @($result | ForEach-Object { ConvertTo-LixuxPathDelimiter $_ })
+    }
+
+    # Multiple inputs were already DOS formatted one by one
+    if($dosFormat -and (__IsWindows) -and $paths.Count -eq 1)
+    {
+        ___debug "dos:converting"
+        $result = @($result | ForEach-Object { Get-DosPath $_ })
+    }
+
+    # A single item is returned as a scalar, as before
+    if(@($result).Count -eq 1)
+    { $result = @($result)[0] 
+    }
+    ___debug "result:$result"
+
+    if($clip)
+    {
+        if($confirm)
+        {
+            $answer = Read-Host "Replace clipboard with '$result' [y/N]"
+            ___debug "confirm:answer:$answer"
+            if($answer -notmatch '^\s*y(es)?\s*$')
+            {
+                ___end
+                return
+            }
+        }
+        Set-Clipboard $result
+        ___end
+        return
+    }
+
+    return ___return $result
 }
 
 New-Alias -Name gtp -Value Get-Path -Scope Global -Force
