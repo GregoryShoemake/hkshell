@@ -329,7 +329,7 @@ function Start-Project ([string]$name)
         $projects = @(Get-ChildItem -LiteralPath $global:projectsPath -ErrorAction SilentlyContinue)
         $pick = __choose_item $projects
         if ($null -eq $pick -or $pick -lt 0 -or $pick -ge $projects.Count)
-        { return ___return 
+        { return ___return $pick
         }
         $name = $projects[$pick].Name
     }
