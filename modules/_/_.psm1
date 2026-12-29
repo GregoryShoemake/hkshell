@@ -14,14 +14,14 @@ if ($null -eq $global:_MODNAME_module_location )
 #>
 
 $global:PATH_DELIMITER = if ($IsWindows)
-{ "\" 
+{ "\"
 } elseif ($IsLinux)
-{ "/" 
+{ "/"
 }
 $global:PATH_DELIMITER_REGEX = if ($IsWindows)
-{ "\\" 
+{ "\\"
 } elseif ($IsLinux)
-{ "/" 
+{ "/"
 }
 <#
 .GLOBAL VARIABLES
@@ -38,12 +38,12 @@ function ___reset
 }
 
 if($null -eq $global:_fns_)
-{ $global:_fns_ = @("win11", "pwsh") 
-} 
+{ $global:_fns_ = @("win11", "pwsh")
+}
 
 function ___start
 {
-    $global:_fns_ += "$args"
+    $global:_fns_ = @($global:_fns_) + "$args"
     if($global:_debug_)
     {
         Write-Host ""
@@ -72,14 +72,7 @@ function ___end
         Write-Host ""
         Write-Host "END >_ $($global:_fns_[($global:_fns_.Count - 1)])  |  depth[$($global:_fns_.Count - 1)]" -ForegroundColor Magenta -BackgroundColor Black
     }
-    $global:_fns_ = ___pop $global:_fns_
-    if($global:_fns_ -isnot [System.Array])
-    { 
-        if($null -ne $global:_fns_)
-        {
-            $global:_fns_ = @($global:_fns_) 
-        }
-    }
+    $global:_fns_ = @(___pop $global:_fns_)
 }
 
 function ___return
@@ -91,18 +84,18 @@ function ___return
     }
     ___end
     return $args
-} 
- 
+}
+
 function ___debug ([string]$message, [string]$color = "Cyan")
 {
     if($global:_debug_)
-    { 
+    {
         $fn = if($null -eq $global:_fns_)
-        { "___" 
+        { "___"
         } else
-        { $($global:_fns_[($global:_fns_.Count - 1)]) 
+        { $($global:_fns_[($global:_fns_.Count - 1)])
         }
-        Write-Host "" 
+        Write-Host ""
         Write-Host "DEBUG >_ $fn \\ $message" -ForegroundColor $color
     }
 }
@@ -112,42 +105,49 @@ function ___debug ([string]$message, [string]$color = "Cyan")
 .GLOBAL FUNCTIONS
 #>
 
-function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch]$substringLeft)
+function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch]$substringLeft, [switch]$prolix)
 {
+
+    $tmpdbg = $global:_debug_
+    if(!$prolix)
+    {
+        $global:_debug_ = $false
+    }
     ___start __pad
     ___debug "string:[$string]"
     ___debug "length:$length"
     ___debug "left:$left"
     if($string.Trim() -eq "")
     {
-        $global:_debug_ = $tmp___pad
         ___debug "return: [$(" "*$length)]"
         ___end
+        $global:_debug_ = $tmpdbg
         return " "*$length
     }
     if($null -eq $length)
-    { $length = $string.length 
+    { $length = $string.length
     }
     $diff = $length - $string.length
     ___debug "difference:$diff"
     if($diff -eq 0)
     {
-        ___debug "return: $res"
+        ___debug "return: $string"
         ___end
-        return $string 
+        $global:_debug_ = $tmpdbg
+        return $string
     } elseif ($diff -gt 0)
     {
         $substringLeft = $false
     }
     $pad = ""
     foreach ($i in $(1..$diff))
-    { $pad += $padChar 
+    { $pad += $padChar
     }
     ___debug "pad:$pad | pad length: $($pad.length)"
     if($left)
-    { $string = $pad + $string 
+    { $string = $pad + $string
     } else
-    { $string = $string + $pad 
+    { $string = $string + $pad
     }
     if($substringLeft)
     {
@@ -158,11 +158,12 @@ function __pad ([string]$string, $length, $padChar = " " ,[switch]$left, [switch
     }
     ___debug "return: $res"
     ___end
+    $global:_debug_ = $tmpdbg
     return $res
 }
 
-function __choose_item ($items, $property = "name", [switch]$substringLeft)   
-{ 
+function __choose_item ($items, $property = "name", [switch]$substringLeft)
+{
     ___start __choose_item
     ___debug "items:$items"
     ___debug "property:$property"
@@ -173,9 +174,9 @@ function __choose_item ($items, $property = "name", [switch]$substringLeft)
         $item = $items[$i]
         ___debug "item:$item"
         $item = if($property)
-        { (Select-Object -InputObject $item -Property $property).$property 
+        { (Select-Object -InputObject $item -Property $property).$property
         } else
-        { $item 
+        { $item
         }
         ___debug "item.$($property):$item"
         if($i -eq 0)
@@ -207,24 +208,24 @@ function __choose_item ($items, $property = "name", [switch]$substringLeft)
 function __stringify_regex ($regex)
 {
     if ($null -eq $regex)
-    { return $regex 
+    { return $regex
     }
     $needReplace = @(
         "\\"
         "\@"
-        "\~" 
+        "\~"
         "\%"
-        "\$" 
+        "\$"
         "\&"
-        "\^" 
+        "\^"
         "\*"
         "\("
-        "\)" 
-        "\[" 
-        "\]" 
-        "\." 
-        "\+" 
-        "\?" 
+        "\)"
+        "\["
+        "\]"
+        "\."
+        "\+"
+        "\?"
     )
     foreach ($n in $needReplace)
     {
@@ -236,10 +237,10 @@ function __stringify_regex ($regex)
 function __prolix ($message, $messageColor)
 {
     if (!$global:prolix)
-    { return ___return 
+    { return
     }
     if ($null -eq $messageColor)
-    { $messageColor = "Cyan" 
+    { $messageColor = "Cyan"
     }
     Write-Host $message -ForegroundColor $messageColor
 }
@@ -254,7 +255,7 @@ function __choice ([string]$prompt = "yes or no?")
         Write-Host "Please input a [Y]es or [N]o answer" -ForegroundColor yellow
     }
     if($MATCHES[0] -match "[Yy]")
-    { return ___return $true 
+    { return ___return $true
     }
     return ___return $false
 }
@@ -272,13 +273,13 @@ function __eq ($a_, $b_, $logic = "OR")
             {
                 OR
                 {  if ($a_ -eq $b)
-                    { return $true 
-                    } 
+                    { return $true
+                    }
                 }
                 AND
                 { if ($a_ -ne $b)
-                    { return $false 
-                    } 
+                    { return $false
+                    }
                 }
                 Default
                 {
@@ -287,7 +288,7 @@ function __eq ($a_, $b_, $logic = "OR")
         }
         return $($logic -eq "AND")
     } else
-    { return $($a_ -eq $b_) 
+    { return $($a_ -eq $b_)
     }
 }
 function __nullemptystr ($nullable)
@@ -295,13 +296,13 @@ function __nullemptystr ($nullable)
     ___start __nullemptystr
     ___debug "initial:nullable:$nullable"
     if ($null -eq $nullable)
-    { return ___return $true 
+    { return ___return $true
     }
     if ($nullable -isnot [string])
-    { return ___return $false 
+    { return ___return $false
     }
     if ($nullable.length -eq 0)
-    { return ___return $true 
+    { return ___return $true
     }
 
     for ($i = 0; $i -lt $nullable.length; $i++)
@@ -330,28 +331,39 @@ function __replace($string, $regex, [string] $replace)
     }
     return ___return $string
 }
-function __is ($obj, $class)
+function __is ($obj, $class, [switch]$not)
 {
     ___start __is
     ___debug "obj:$obj"
     ___debug "class:$class"
+    ___debug "not:$not"
+
+    $match = $false
     if ($null -eq $obj)
-    { return ___return $($null -eq $class) 
-    }
-    if ($null -eq $class)
-    { return ___return $false 
-    }
-    if ($class -is [System.Array])
+    {
+        $match = ($null -eq $class)
+    } elseif ($null -eq $class)
+    {
+        $match = $false
+    } elseif ($class -is [System.Array])
     {
         foreach ($c in $class)
         {
             if ($obj -is $c)
-            { return ___return $true 
+            {
+                $match = $true
+                break
             }
         }
-        return ___return $false
+    } else
+    {
+        $match = ($obj -is [type](__replace $class @("\[", "]") ""))
     }
-    return ___return $($obj -is [type](__replace $class @("\[", "]") ""))
+
+    if ($not)
+    { $match = -not $match 
+    }
+    return ___return $match
 }
 function __between ($val, $min, $max)
 {
@@ -360,7 +372,7 @@ function __between ($val, $min, $max)
     #___debug "initial:min:$min"
     #___debug "initial:max:$max"
     if ($val -lt $min)
-    { return $false 
+    { return $false
     }
     return $($val -lt $max)
 }
@@ -374,22 +386,19 @@ function __int_equal
         # single int or array of ints to compare
         $ints
     )
-    if(!$SkipDebug)
-    { 
-        ___start __int_equal 
-        ___Debug "int:$int"
-        ___Debug "ints:$ints"
-    }
+    ___start __int_equal
+    ___debug "int:$int"
+    ___debug "ints:$ints"
 
     if ($null -eq $ints)
-    { 
-        return ___return $false 
+    {
+        return ___return $false
     }
     foreach ($i in $ints)
     {
         if ($int -eq $i)
-        { 
-            return ___return $true 
+        {
+            return ___return $true
         }
     }
     return ___return $false
@@ -410,7 +419,7 @@ function __truncate
         $as
     )
 
-    ___start __truncate 
+    ___start __truncate
     ___debug "array:$array"
     ___debug "fromStart:$fromStart"
     ___debug "fromEnd:$fromEnd"
@@ -473,20 +482,22 @@ function __search_args ($a_, $param, [switch]$switch, [switch]$all, [switch]$unt
     ___debug "param:$param"
     ___debug "switch:$switch"
     if($switch)
-    { 
+    {
         for ($i = 0; $i -lt $c_; $i++)
         {
             $a = $a_[$i]
             ___debug "a[$i]:$a"
             if ($a -ne $param)
-            { continue 
+            { continue
             }
             if($null -eq $res)
-            { 
-                $res = $true 
+            {
+                $res = $true
                 $a_ = __truncate $a_ -indexAndDepth @($i,1)
             } else
             {
+                ___debug "throw: duplicate argument $param" Red
+                ___end
                 throw [System.ArgumentException] "Duplicate argument passed: $param"
             }
         }
@@ -502,7 +513,7 @@ function __search_args ($a_, $param, [switch]$switch, [switch]$all, [switch]$unt
             $a = $a_[$i]
             ___debug "a[$i]:$a"
             if ($a -ne $param)
-            { continue 
+            { continue
             }
             if(($null -eq $res) -and ($i -lt ($c_ - 1)))
             {
@@ -527,8 +538,8 @@ function __search_args ($a_, $param, [switch]$switch, [switch]$all, [switch]$unt
                 {
                     $res = $a_[$i + 1]
                     if($res -match "^-")
-                    { 
-                        $res = $null 
+                    {
+                        $res = $null
                         ___debug "switch argument expected, not found" Red
                     } else
                     {
@@ -537,9 +548,13 @@ function __search_args ($a_, $param, [switch]$switch, [switch]$all, [switch]$unt
                 }
             } elseif ($i -ge ($c_ - 1))
             {
+                ___debug "throw: no value for $param" Red
+                ___end
                 throw [System.ArgumentOutOfRangeException] "Argument value at position $($i + 1) out of $c_ does not exist for param $param"
             } elseif ($null -ne $res)
             {
+                ___debug "throw: duplicate argument $param" Red
+                ___end
                 throw [System.ArgumentException] "Duplicate argument passed: $param"
             }
         }
@@ -555,13 +570,13 @@ function __default ($variable, $value)
     ___debug "variable:$variable"
     ___debug "value:$value"
     if ($null -eq $variable)
-    { 
-        return ___return $value 
+    {
+        return ___return $value
     }
     switch ($variable.GetType().name)
     {
         String
-        { 
+        {
             if($variable -eq "")
             {
                 return ___return $value
@@ -610,14 +625,14 @@ function __match
     if ($null -eq $string)
     {
         if ($getMatch)
-        { return $null 
+        { return $null
         }
         return $false
     }
     if ($null -eq $regex)
     {
         if ($getMatch)
-        { return $null 
+        { return $null
         }
         return $false
     }
@@ -631,13 +646,13 @@ function __match
         {
             $f = __match $string $r
             if (($logic -eq "OR") -and $f)
-            { return $true 
+            { return $true
             }
             if (($logic -eq "AND") -and !$f)
-            { return $false 
+            { return $false
             }
             if (($logic -eq "NOT") -and $f)
-            { return $false 
+            { return $false
             }
         }
         return $(($logic -eq "AND") -or ($logic -eq "NOT"))
@@ -656,10 +671,10 @@ function __match
         return $($logic -ne "NOT")
     }
     if ($logic -eq "NOT")
-    { return $true 
+    { return $true
     }
     if ($getMatch)
-    { return $null 
+    { return $null
     }
     return $false
 }

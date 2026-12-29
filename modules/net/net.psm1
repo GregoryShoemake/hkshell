@@ -139,164 +139,131 @@ function monitor($target, [float]$wait = 200, [float]$duration = [float]::MaxVal
     Write-Host $msg
     Add-Content $logPath -Value $msg
 }
-function Get-IP ([switch]$interface)
+function Get-IP
 {
-    if(__isLinux)
+    [CmdletBinding()]
+    param ([switch]$interface)
+
+    ___start Get-IP
+    ___debug "interface:$interface"
+
+    $results = [System.Collections.Generic.List[string]]::new()
+
+    if (__isLinux)
     {
-        return __match "$(ip addr show)" "(192.168.[0-9]{1,3}.[0-9]{1,3}|10.10.[0-9]{1,3}.[0-9]{1,3})" -get -index 1
-    }
-    $all = (ipconfig) -join "`n"
-    $all = $all -split "adapter"
-    $ip = @()
-    foreach ($a in $all)
-    {
-        $found = $a | select-string "ipv4"
-        if ($null -ne $found)
+        $raw = (ip -o -4 addr show 2>$null)
+        if (-not $raw)
+        { $raw = (ip addr show 2>$null) -join "`n" 
+        }
+        foreach ($line in @($raw))
         {
-            if ($found -match "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+")
+            if ($line -match '^\d+:\s+([^:\s]+).*?inet\s+(\d{1,3}(?:\.\d{1,3}){3})')
             {
-                $res = $matches[0]
-                if ($interface)
+                $iface, $ip = $Matches[1], $Matches[2]
+                if ($ip -ne '127.0.0.1')
                 {
-                    $split = $a -split "`n"
-                    $res = "$($split[0]) $($res)"
+                    $results.Add($(if ($interface)
+                            { "$iface $ip" 
+                            } else
+                            { $ip 
+                            }))
                 }
-                $ip += $res 
+            }
+        }
+    } elseif (Get-Command Get-NetIPAddress -ErrorAction SilentlyContinue)
+    {
+        $addrs = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.IPAddress -ne '127.0.0.1' -and -not $_.IPAddress.StartsWith('169.254.') }
+        foreach ($a in $addrs)
+        {
+            $results.Add($(if ($interface)
+                    { "$($a.InterfaceAlias) $($a.IPAddress)" 
+                    } else
+                    { $a.IPAddress 
+                    }))
+        }
+    } else
+    {
+        $blocks = ((ipconfig 2>$null) -join "`n") -split '(?m)^(?=\S)'
+        foreach ($b in $blocks)
+        {
+            if ($b -match 'IPv4[^:]*:\s*(\d{1,3}(?:\.\d{1,3}){3})')
+            {
+                $ip = $Matches[1]
+                $adapter = (($b -split "`n")[0] -replace 'adapter\s*', '').Trim(':')
+                $results.Add($(if ($interface)
+                        { "$adapter $ip" 
+                        } else
+                        { $ip 
+                        }))
             }
         }
     }
-    return $ip
+
+    $out = @($results | Select-Object -Unique)
+    ___debug "count:$($out.Count)"
+    return ___return $(if ($out.Count -eq 1)
+        { $out[0] 
+        } else
+        { $out 
+        })
 }
 New-Alias -Name gip -Value Get-IP -Scope Global -Force
+
 function Get-PublicAddress
 {
+    [CmdletBinding()]
+    param ([int]$TimeoutSec = 3)
 
-    $pip = ((& "nslookup" "myip.opendns.com" "208.67.222.220" 2>&1) |
-            Where-Object { "$_" -notmatch 'Non-authoritative answer:' } |
-            Select-Object -Last 2)[0].Trim("Address:").Trim()
+    ___start Get-PublicAddress
+    ___debug "TimeoutSec:$TimeoutSec"
 
-    if (($null -ne $pip) -and $($pip -match "[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"))
-    { return $pip 
-    } 
+    $ipRx = '\b(?:\d{1,3}\.){3}\d{1,3}\b'
 
-    $pip = $null
-
-    if ($global:prolix)
-    { write-host "Fetching Public IPv4" -ForegroundColor DarkCyan 
-    } 
-    $ipURLs = @("ipinfo.io", "ifconfig.me", "icanhazip.com", "ident.me", "smart-ip.net")
-    foreach ($url in $ipURLS)
+    # 1. Fast DNS lookup (OpenDNS / Cloudflare)
+    if (Get-Command Resolve-DnsName -ErrorAction SilentlyContinue)
     {
-        if (boing $url -wait 100)
+        try
         {
-            try
-            { $pip = (Invoke-WebRequest -UseBasicParsing $url).Content.Trim() 
-            } catch
-            {
-                if ($global:prolix)
-                { write-host "$url threw exception" -foregroundcolor red 
-                } 
-            } 
-        } elseif ($global:prolix)
-        { write-host $($url + ' didn`t connect') -foregroundcolor red 
+            $dns = Resolve-DnsName -Name 'myip.opendns.com' -Server '208.67.222.220' -ErrorAction Stop |
+                Where-Object { $_.IPAddress -match $ipRx } | Select-Object -First 1 -ExpandProperty IPAddress
+            if ($dns)
+            { return ___return $dns 
+            }
+        } catch
+        { ___debug "dns-failed:$_" 
+        }
+    } elseif (Get-Command nslookup -ErrorAction SilentlyContinue)
+    {
+        $nsLines = @(& nslookup myip.opendns.com 208.67.222.220 2>$null)
+        $addrLine = ($nsLines | Where-Object { $_ -match '^Address:\s*' } | Select-Object -Last 1)
+        if ($addrLine -match $ipRx)
+        { return ___return $Matches[0] 
         }
     }
-    return __match $pip -get "([0-9]+(\.)?)+"
+
+    # 2. HTTP fallback (stops at first valid IPv4)
+    $urls = @('https://api.ipify.org', 'https://ifconfig.me/ip', 'https://icanhazip.com', 'https://ident.me')
+
+    foreach ($url in $urls)
+    {
+        try
+        {
+            $resp = Invoke-RestMethod -Uri $url -TimeoutSec $TimeoutSec -ErrorAction Stop
+            if ("$resp" -match $ipRx)
+            {
+                ___debug "matched:$url -> $($Matches[0])"
+                return ___return $Matches[0]
+            }
+        } catch
+        {
+            ___debug "http-failed:$url : $_"
+            if ($global:prolix)
+            { Write-Host "$url failed" -ForegroundColor Red 
+            }
+        }
+    }
+
+    return ___return $null
 }
 New-Alias -Name gpip -Value Get-PublicAddress -Scope Global -Force
-
-function Invoke-IPSweep ([switch]$thread)
-{
-
-
-    ___start "Invoke-IPSweep"
-    $n = ((gip) -split "\.")[2].trim()
-
-    ___debug "Sweeping 192.168.$n.*" DarkGray
-    $ips = @()
-
-    if($thread)
-    {
-        ___debug  "Running multi-threading"
-        
-        $threads = $( Get-Wmiobject win32_Processor | Select-Object -expand ThreadCount)[0]
-
-        $countPer = [Math]::Floor(255 / $threads)
-
-        $jobs = @()
-        for($i = 0; $i -lt $threads; $i++)
-        {
-            
-            $start = $countPer * $i 
-            $end = $start + $countPer
-            $arr = $start..$end
-            $jobs += Start-Job -ScriptBlock {
-                param ($n, $arr)
-                $ips = @()
-                foreach ($i in $arr)
-                {
-                    if($null -ne ((ping "192.168.$n.$i" -n 1) | select-string "reply from"))
-                    { 
-                        $ips += "192.168.$n.$i" 
-                    }
-                }
-                write-output $ips
-            }
-        }
-        foreach ($j_ in $jobs)
-        {
-            while($j_.State -eq "Running")
-            { Start-Sleep -Milliseconds 125 
-            }
-            $jobIPs = Receive-Job -job $j_
-            $ips += $jobIPs
-        }
-        return ___return $ips
-    }
-
-    ___end
-    return $(1..255) | ForEach-Object {
-        $ip = "192.168.$n.$_"
-        ___debug "Boinging $ip"
-        if(Test-Ping -target $ip -wait 250)
-        {
-            ___debug "Pinged $ip Successfully" Green
-            return $ip
-        }
-        return $null
-    }
-}
-function https
-{
-    n_debug_function "https"
-    $hash = __search_args $args "-method"
-    $method = __default $hash.RES $args[0]
-    $hash = __search_args $hash.ARGS "-client"
-    $client = __default $hash.RES $args[1]
-    $hash = __search_args $hash.ARGS "-argumentList"
-    $arguments = __default $hash.RES $($args[2..$($args.Count)] -join " ")
-
-    $response = Invoke-Expression "$global:_net_module_location\https.exe '$method' '$client' '$arguments'"
-    return $response
-}
-function Test-Port ($target='localHost',$port=80,$timeout=100)
-{
-    $requestCallback = $state = $null
-    $client = New-Object System.Net.Sockets.TcpClient
-    $null = $client.BeginConnect($target,$port,$requestCallback,$state)
-    while($timeout -gt 0)
-    {
-        if($client.Connected)
-        { return [pscustomobject]@{hostname=$hostname;port=$port;open=$true} 
-        }
-        Start-Sleep -Milliseconds 1
-        $timeout--
-    }
-    if ($client.Connected)
-    { $open = $true 
-    } else
-    { $open = $false 
-    }
-    $client.Close()
-    [pscustomobject]@{target=$target;port=$port;open=$open}
-}

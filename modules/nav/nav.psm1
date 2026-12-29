@@ -1,39 +1,19 @@
-
-if ($null -eq $global:_nav_module_location )
-{
-    if ($PSVersionTable.PSVersion.Major -ge 3)
-    {
-        $global:_nav_module_location = $PSScriptRoot
-    } else
-    {
-        $global:_nav_module_location = Split-Path -Parent $MyInvocation.MyCommand.Definition
-    }
-}
-
-<#
-.PREFERENCES
-#>
-
-
-<#
-.PREFERENCES
-#>
-
 $userDir = "~/.hkshell/nav"
 if(!(Test-Path $userDir))
-{ mkdir $userDir 
+{ mkdir $userDir
 }
 
-
+importhks paths -force | Out-Null
 
 function Import-Shortcuts ($confPath = "")
 {
-    ___Start Import-Shortcut
+    ___start Import-Shortcuts
+    ___debug "init:confPath:$confPath"
     if($confPath -eq "")
-    { $confPath = "$userDir/nav.shortcuts.conf" 
+    { $confPath = "$userDir/nav.shortcuts.conf"
     }
     if(!(Test-Path $confPath))
-    { $null = New-Item $confPath -ItemType File -Force 
+    { $null = New-Item $confPath -ItemType File -Force
     }
     $global:shortcuts = Get-Content $confPath
     $null = $global:shortcuts
@@ -43,29 +23,29 @@ Import-Shortcuts
 
 function Add-Shortcut ([string]$shortcut, [string]$confPath = "")
 {
-    ___Start Add-Shortcut
-    ___Debug "init:shortcut:$shortcut"
-    ___Debug "init:confPath:$confPath"
+    ___start Add-Shortcut
+    ___debug "init:shortcut:$shortcut"
+    ___debug "init:confPath:$confPath"
 
     if($null -ne $global:project)
-    { 
-        $confPath = "$($global:project.Path)/shortcuts.conf" 
-        ___Debug "mod:confPath:$confPath"
+    {
+        $confPath = "$($global:project.Path)/shortcuts.conf"
+        ___debug "mod:confPath:$confPath"
     } elseif($confPath -eq "")
-    { 
-        $confPath = "$userDir/nav.shortcuts.conf" 
-        ___Debug "mod:confPath:$confPath"
+    {
+        $confPath = "$userDir/nav.shortcuts.conf"
+        ___debug "mod:confPath:$confPath"
     }
 
 
     if($shortcut -eq "")
     {
         $shortcut = Read-Host "Input new shortcut"
-        ___Debug "mod:shortcut:$shortcut"
+        ___debug "mod:shortcut:$shortcut"
     } elseif ($shortcut -eq ".")
     {
         $shortcut = "$pwd"
-        ___Debug "mod:shortcut:$shortcut"
+        ___debug "mod:shortcut:$shortcut"
     }
 
 
@@ -75,91 +55,16 @@ function Add-Shortcut ([string]$shortcut, [string]$confPath = "")
     if(!(Test-Path $test))
     {
         Write-Host "!_Shortcut Path Is Invalid: $shortcut :_____!`n`n$_`n" -ForegroundColor Red
-        ___End
+        ___end
         return
     }
     Add-Content -Path $confPath -Value $shortcut
     Import-Shortcuts $confPath
     Get-Shortcuts
-    ___End
-}
-
-function Get-Shortcuts ([switch]$Tree)
-{
-    foreach ($s in $global:shortcuts)
-    {
-        if(($null -eq $s) -or ($s -eq ""))
-        { continue 
-        }
-        if($null -eq $items)
-        { $items = @(Get-Item $s -Force -ErrorAction SilentlyContinue) 
-        } else
-        { $items += Get-item $s -Force -ErrorAction SilentlyContinue 
-        }
-    }
-    Format-ChildItem $items -Tree:$Tree
+    ___end
 }
 
 $global:hidden_or_system = [System.IO.FileAttributes]::Hidden -bor [System.IO.FileAttributes]::System
-
-function Test-IsSymLink ($InputObject)
-{
-    ___start Test-IsSymLink
-    if(__is $InputObject @("System.IO.FileInfo","System.IO.DirectoryInfo"))
-    {
-        $input_PATH = $InputObject.FullName
-    } elseif($InputObject -is [Microsoft.Win32.RegistryKey])
-    {
-        return ___return $false
-    } elseif(!$(__is $InputObject  @([string],[int])))
-    {
-        Write-Host "!_Expected type System.IO or string or int, Found: $($InputObject.GetType())_____!`n`n$_`n" -ForegroundColor Red
-        return ___return
-    } else
-    {
-        $input_PATH = $InputObject
-    }
-    
-    try
-    {
-        $input_ITEM = Get-Item $input_PATH -Force -ErrorAction Stop
-    } catch
-    {
-        Write-Host "!_Failed to get item: $_ _____!`n`n$_`n" -ForegroundColor Red
-        return ___return
-    }
-
-    return ___return $($input_ITEM.FullName -ne $input_ITEM.ResolvedTarget -and "$($input_ITEM.ResolvedTarget)" -ne "")
-
-}
-
-function Set-ExtensionLowercase
-{
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$Path
-    )
-
-    $dir  = [System.IO.Path]::GetDirectoryName($Path)
-    $name = [System.IO.Path]::GetFileNameWithoutExtension($Path)
-    $ext  = [System.IO.Path]::GetExtension($Path)
-
-    if ([string]::IsNullOrEmpty($ext))
-    {
-        # No extension, just return original
-        return $Path
-    }
-
-    $newName = $name + $ext.ToLowerInvariant()
-
-    if ([string]::IsNullOrEmpty($dir))
-    {
-        return $newName
-    } else
-    {
-        return [System.IO.Path]::Combine($dir, $newName)
-    }
-}
 
 function Test-Access($Path)
 {
@@ -172,48 +77,6 @@ function Test-Access($Path)
         return $false
     }
 }
-function Get-PathDepth ($path)
-{
-    $split = $path -split "/"
-    for ($i = 0; $i -lt $split.length; $i++)
-    {
-        if (__nullemptystr $split[$i])
-        {
-            $split = __truncate $split -indexAndDepth @($i, 1)
-        }
-    }
-    return $split.length
-}
-
-function Get-ParentDirectory
-{
-    [CmdletBinding()]
-    param (
-        [Parameter()]
-        $path,
-        [Parameter()]
-        $until,
-        [Parameter()]
-        [int]$count = 0
-    )
-    if (__nullemptystr $path)
-    {
-        $path = Get-Location
-    }
-    if (__is $path  @([System.IO.FileInfo], [System.IO.DirectoryInfo]))
-    {
-        $path = $path.fullname
-    }
-    if ($count -gt 0)
-    {
-        $path = Split-Path $path
-        $count--
-        return Get-ParentDirectory $path $count
-    }
-    return split-path $path
-}
-New-Alias -Name ".." -Value Get-ParentDirectory -Scope Global -Force
-New-Alias -Name n_pad -Value __pad -Scope Global -Force -ErrorAction SilentlyContinue
 
 Function Get-RegistryKeyPropertiesAndValues
 {
@@ -240,662 +103,237 @@ Function Get-RegistryKeyPropertiesAndValues
 } #end function Get-RegistryKeyPropertiesAndValues
 New-Alias -Name rreg -Value Get-RegistryKeyPropertiesAndValues -Scope Global -Force -ErrorAction SilentlyContinue
 
-
-function n_convert_index ($index)
-{
-    ___start n_convert_index
-    ___debug "index:$index"
-    $index_NEW = ""
-    if("$index" -match "[0-9]+")
-    {
-        foreach ($number in [char[]]"$index")
-        {
-            switch($number)
-            {
-                1
-                { $index_NEW += "a" 
-                }
-                2
-                { $index_NEW += "b" 
-                }
-                3
-                { $index_NEW += "c" 
-                }
-                4
-                { $index_NEW += "d" 
-                }
-                5
-                { $index_NEW += "e" 
-                }
-                6
-                { $index_NEW += "f" 
-                }
-                7
-                { $index_NEW += "g" 
-                }
-                8
-                { $index_NEW += "h" 
-                }
-                9
-                { $index_NEW += "i" 
-                }
-                0
-                { $index_NEW += "z" 
-                }
-            }
-        }
-    } else
-    {
-        foreach ($letter in [char[]]"$index")
-        {
-            switch ($letter)
-            {
-                a
-                { $index_NEW += "1" 
-                }
-                b
-                { $index_NEW += "2" 
-                }
-                c
-                { $index_NEW += "3" 
-                }
-                d
-                { $index_NEW += "4" 
-                }
-                e
-                { $index_NEW += "5" 
-                }
-                f
-                { $index_NEW += "6" 
-                }
-                g
-                { $index_NEW += "7" 
-                }
-                h
-                { $index_NEW += "8" 
-                }
-                i
-                { $index_NEW += "9" 
-                }
-                z
-                { $index_NEW += "0" 
-                }
-            }
-        }
-    }
-    return ___return $index_NEW
-}
-
-function Format-Path ([string]$path, [int]$lengthLimit)
-{
-    ___Start Format-Path
-    ___debug "initial:path:$path"
-    ___debug "initial:lengthLimit:$lengthLimit"
-    if($path.Length -lt $lengthLimit)
-    {
-        return ___return $path
-    }
-
-    $path = Get-Path $path
-
-    $root = Get-Root $path
-
-    $leaf = Split-Path $path -Leaf
-
-    $parent = Split-Path $(Split-Path $path) -Leaf
-
-    $withParent = "$root.../$parent/$leaf"
-
-    if($withParent.Length -lt $lengthLimit)
-    {
-        return ___return $withParent
-    }
-
-    return ___return "$root.../$leaf"
-}
-
-function n_write_virtual_dirs ([int]$columns = 1, $nameLength)
-{
-    ___start n_write_virtual_dirs
-    ___debug "init:columns:$columns"
-    ___debug "init:nameLength:$nameLength"
-
-    try
-    {
-        $back = Get-Item $global:history[$global:history_index - 1] -Force -ErrorAction Stop
-        if($null -eq $back)
-        {
-            throw "no backward item found"
-        }
-        $backward_skipped = $false
-        write-host -nonewline "│" -ForegroundColor DarkBlue
-        $index = n_pad "[.<ⁿ]" 7 " "
-        write-host -nonewline $index
-        write-host -nonewline "│" -ForegroundColor DarkGray
-        if($columns -lt 4)
-        {
-            $type = n_pad "[back]" 9 " "
-            write-host -nonewline $type -ForegroundColor Cyan
-            write-host -nonewline "│" -ForegroundColor DarkGray
-            if($columns -lt 2)
-            {
-                $lastWrite = n_pad "$($back.lastwritetime)" 25 " " 
-                write-host -nonewline $lastWrite
-                write-host -nonewline "│" -ForegroundColor DarkGray
-            }
-        }
-        $name = n_pad $back.FullName $nameLength " "
-        write-host -NoNewline:$($columns -gt 1) $name -ForegroundColor $("Gray")
-    } catch
-    {
-        $backward_skipped = $true
-        ___debug "$_   | >> backward_skipped:$backward_skipped"
-    	
-    }
-
-    try
-    {
-        $forward = Get-Item $global:history[$global:history_index + 1] -Force -ErrorAction Stop
-        if($null -eq $forward)
-        {
-            throw "no forward item found"
-        }
-        $forward_skipped = $false
-        ___debug "forward_skipped:$forward_skipped"
-        write-host -nonewline "│" -ForegroundColor DarkBlue
-        $index = n_pad "[.>ⁿ]" 7 " "
-        write-host -nonewline $index
-        write-host -nonewline "│" -ForegroundColor DarkGray
-        if($columns -lt 4)
-        {
-            $type = n_pad "[forward]" 9 " "
-            write-host -nonewline $type -ForegroundColor Cyan
-            write-host -nonewline "│" -ForegroundColor DarkGray
-            if($columns -lt 2)
-            {
-                $lastWrite = n_pad "$($forward.lastwritetime)" 25 " " 
-                write-host -nonewline $lastWrite
-                write-host -nonewline "│" -ForegroundColor DarkGray
-            }
-        }
-        $name = n_pad $forward.FullName $nameLength " "
-        write-host -NoNewline:$($columns -gt 2) $name -ForegroundColor $("Gray")
-    } catch
-    {
-        $forward_skipped = $true
-        ___debug "$_   | >> forward_skipped:$forward_skipped"
-    }
-
-    try
-    {
-        $current = Get-Item "$pwd" -Force -ErrorAction Stop     
-        $parent = Get-Item $current.Parent.FullName -Force -ErrorAction Stop
-        if($null -eq $parent)
-        {
-            throw "parent not found"
-        }
-        $parent_skipped = $false
-        write-host -nonewline "│" -ForegroundColor DarkBlue 
-        $index = n_pad "[.^ⁿ]" 7 " "
-        write-host -nonewline $index
-        write-host -nonewline "│" -ForegroundColor DarkGray
-        if($columns -lt 4)
-        {
-            $type = n_pad "[parent]" 9 " "
-            write-host -nonewline $type -ForegroundColor Cyan
-            write-host -nonewline "│" -ForegroundColor DarkGray
-            if($columns -lt 2)
-            {
-                $lastWrite = n_pad "$($parent.LastWriteTime)" 25 " " 
-                write-host -nonewline $lastWrite
-                write-host -nonewline "│" -ForegroundColor DarkGray
-            }
-        }
-        $name = n_pad $parent.Name $nameLength " "
-        $nonewline = if($forward_skipped)
-        { $columns -gt 2 
-        } else
-        { $columns % 2 -eq 0 -and $columns -ne 1 
-        } 
-        ___debug "parent_nonewline:$nonewline"
-        write-host $name -NoNewline:$nonewline -ForegroundColor $("Gray")
-    } catch
-    {
-        $parent_skipped = $true	
-        ___debug "$_   | >> parent_skipped:$parent_skipped"
-    }
-
-    try
-    {
-        write-host -nonewline "│" -ForegroundColor DarkBlue 
-        $index = n_pad "[.]" 7 " "
-        write-host -nonewline $index
-        write-host -nonewline "│" -ForegroundColor DarkGray
-        if($columns -lt 4)
-        {
-            $type = n_pad "[current]" 9 " "
-            write-host -nonewline $type -ForegroundColor Cyan
-            write-host -nonewline "│" -ForegroundColor DarkGray
-            if ($columns -lt 2)
-            {
-                $lastWrite = n_pad "$($current.lastwritetime)" 25 " " 
-                write-host -nonewline $lastWrite
-                write-host -nonewline "│" -ForegroundColor DarkGray
-            }
-        }
-        $name = n_pad $current.Name $nameLength " "
-        ___debug "current_nonewline:$nonewline"
-        $nonewline = if($forward_skipped)
-        { $columns -ne 3 -and $columns -ne 1 
-        } else
-        { $columns -eq 3 
-        } 
-        write-host $name -NoNewline:$nonewline -ForegroundColor $("Gray")
-    } catch
-    {
-        <#Do this if a terminating exception happens#>
-    }
-
-    $global:virtual_offset = 1
-    if(!$forward_skipped)
-    {
-        $global:virtual_offset ++
-    }
-
-    if(!$backward_skipped)
-    {
-        $global:virtual_offset ++
-    }
-
-    if(!$parent_skipped)
-    {
-        $global:virtual_offset ++
-    }
-
-    ___end
-
-}
-
 function Format-ChildItem ($items, [switch]$cache, [switch]$clearCache, [switch]$tree, [int]$columns = -1)
 {
     ___start Format-ChildItem
-    ___debug "initial:items:$items"
-    ___debug "initial:cache:$cache"
-    ___debug "initial:clearCache:$clearCache"
-    ___debug "initial:tree:$tree"
-    ___debug "initial:columns:$columns"
-
-    if($cache)
-    {
-        $items = $global:QueryResult 
-        if($clearCache)
-        {
-            $global:QueryResult = $null
+    'items','cache','clearCache','tree','columns' | % { ___debug "initial:${_}:$(gv $_ -ValueOnly)" }
+    if ($cache)
+    { $items = $global:QueryResult; if ($clearCache)
+        { $global:QueryResult = $null
         }
     }
-    if($args -notcontains "-force")
-    { $args += " -force" 
-    }
-    
-    $splitBuffer = ""
-    if($items.Count -eq 2 -and (__is $items[0] @([System.Array],[string])))
+    $split = $false; $sb = ""; $wv = $false
+    if ($items.Count -eq 2 -and (__is $items[0] @([Array],[string])))
     {
-        $splitBuffer = "                  "
-
-        if($items[0] -is [string])
-        {
-            $items[0] = Get-ChildItem $(Get-Path $items[0]) -Force
-        }
-
-        if($items[1] -is [string])
-        {
-            $items[1] = Get-ChildItem $(Get-Path $items[1]) -Force
-        }
-
+        $split = $true; $sb = ' ' * 18; $columns = 2
+        0..1 | % { if ($items[$_] -is [string])
+            { $items[$_] = Get-ChildItem (Get-Path $items[$_]) -Force
+            } }
         ___debug "splitting directories [$PWDLeftSplit] | [$PWDRightSplit]"
-        $len = 2 * [Math]::Max($items[0].Count, $items[1].Count)
-        if($items[0].Count -eq 0)
-        {
-            $len += 2
-        }
-        $split = $true
-        $spliced = New-Object System.Object[] $len
-        if($items[0].Count -eq 0)
-        {
-            $spliced[0] = $null
-        }
+        $len = 2 * [Math]::Max($items[0].Count, $items[1].Count) + ($(if ($items[0].Count -eq 0)
+                { 2
+                } else
+                { 0
+                }))
+        $sp = New-Object object[] $len
         for ($k = 0; $k -lt $len; $k++)
-        {
-            if($k % 2 -eq 0)
-            {
-                $item = $items[0][$k/2]
-                ___debug "spliced[$k] <- items[0][$($k/2)] <<< $item"
-                if($null -ne $item)
-                {
-                    $spliced[$k] = $item
-                }
+        { $v = if ($k % 2 -eq 0)
+            { $items[0][[int]($k/2)]
             } else
-            {
-                $item = $items[1][($k - 1)/2]
-                ___debug "spliced[$k] <- items[1][$($($k-1)/2)] <<< $item"
-                if($null -ne $item)
-                {
-                    $spliced[$k] = $item
-                }
+            { $items[1][[int](($k-1)/2)]
+            }; if ($null -ne $v)
+            { $sp[$k] = $v
             }
         }
-        $items = $spliced
-        $columns = 2
+        $items = $sp
     }
-
-    ___debug "items:$items"
-
-    if($columns -eq -1)
-    {
-        $columns = [System.Math]::Clamp($items.Count / 35, 1, 4)
+    $columns = if ($columns -eq -1)
+    { [int][Math]::Clamp($items.Count/35,1,4)
+    } elseif ($columns -gt 4)
+    { Write-Host "Column count must be between 1 and 4, defaulting to 1" -f Yellow; 1
+    } else
+    { $columns
     }
-    if($columns -gt 4)
-    {
-        Write-Host "Column count must be between 1 and 4, defaulting to 1" -ForegroundColor Yellow
-        $columns = 1
+    $acc = { param($e) if (-not $e -or -not $e.FullName)
+        { $false
+        } elseif ($e.PSIsContainer)
+        { Test-Access $e.FullName
+        } else
+        { try
+            { $f=[IO.File]::Open($e.FullName,3,1,3); $f.Close(); $true
+            } catch
+            { $false
+            }
+        } }
+    $col = { param($ok,$h) if ($ok -and -not $h)
+        { 'Gray'
+        } elseif ($ok)
+        { 'DarkGray'
+        } elseif (-not $h)
+        { 'Red'
+        } else
+        { 'DarkRed'
+        } }
+    $wh = { param($t,$c,$n) if ($n)
+        { Write-Host -NoNewline $t -f $c
+        } else
+        { Write-Host $t -f $c
+        } }
+    $hdr = { param($a,$b) & $wh $a DarkGray 0; & $wh $b DarkGray 0 }
+    $Script:lastParent = $null; $i = 0
+    if ($items.Count -eq 0)
+    { & $wh "`n            $PWD`n" DarkYellow 0; & $hdr "│ INDEX │  TYPE   │     LAST WRITE TIME     │  NAME" "├───────┼─────────┼─────────────────────────┼──────"; n_write_virtual_dirs 1 80; & $wh "`n          Empty" Red 0
     }
-
-    ___debug "columns:$columns"
-
-    $Script:lastParent = $null
-
-    $i = 0
-
-    if($items.Count -eq 0)
-    {
-        Write-Host "
-            $PWD
-" -ForegroundColor DarkYellow
-
-        Write-host "│ INDEX │  TYPE   │     LAST WRITE TIME     │  NAME" -ForegroundColor DarkGray
-        write-host "├───────┼─────────┼─────────────────────────┼──────" -ForegroundColor DarkGray
-
-        n_write_virtual_dirs 1 80
-
-        Write-Host $("`n" + " "*10 + "Empty") -ForegroundColor Red
-    }
-
     foreach ($item in $items)
     {
-
-        ___debug "i:$i"
-
-        ___debug "item:$item"
-
-        #if($item -is [string] -and (Test-Path $item)) {
-        #try {
-        #$item = Get-Item -Force -ErrorAction Stop
-        #}
-        #catch {
-        #return
-        #}
-        #}
-
-
-
-        $isReg = "$($item.PSProvider.Name)" -eq "Registry"
-        $isDir = $item.psiscontainer
-        if($null -ne $item)
-        { $isSym = Test-IsSymLink $item 
+        ___debug "i:$i"; ___debug "item:$item"
+        $r = $item -and "$($item.PSProvider.Name)" -eq 'Registry'; $d = $item -and $item.PSIsContainer
+        $s = if ($item)
+        { Test-IsSymLink $item
         } else
-        { $isSym = $null 
+        { $false
+        }; $res = if ($s)
+        { $item.ResolvedTarget
         }
-        if($isSym)
-        { $resolved = $item.ResolvedTarget 
-        }
-        $parent = if( $isReg )
-        { $item | Select-Object -ExpandProperty Name | Split-Path | Split-Path -leaf 
-        } elseif($isDir)
-        { $item.parent.fullname 
+        $p = if (-not $item)
+        { 'null parent'
+        } elseif ($r)
+        { ($item | Select-Object -Expand Name | Split-Path | Split-Path -Leaf)
+        } elseif ($d)
+        { $item.Parent.FullName
         } else
-        { $item.directory.fullname 
+        { $item.Directory.FullName
         }
-        if($null -eq $parent)
-        { $parent = "null parent" 
+        if (-not $p)
+        { $p = 'null parent'
         }
-        if(($script:lastParent -ne $parent -and (!$split -or $null -eq $Script:lastParent)) -or ($i -eq 0 -and  $null -eq $parent))
+        if (($Script:lastParent -ne $p -and (-not $split -or -not $Script:lastParent)) -or ($i -eq 0 -and $p -eq 'null parent'))
         {
-            if(!$split)
-            { 
-                Write-Host "
-            $parent
-" -ForegroundColor DarkYellow 
+            if (-not $split)
+            { & $wh "`n            $p`n" DarkYellow 0
             } else
-            {
-                Write-Host "`nPWD: $PWD" -ForegroundColor Green
-
-                $leftParent = __pad $global:PWDLeftSplit 89 " "
-                $rightParent = __pad $global:PWDRightSplit 89 " "
-                Write-Host "`n$leftParent$rightParent`n" -ForegroundColor DarkYellow
+            { & $wh "`nPWD: $PWD" Green 0; & $wh "`n$(__pad $global:PWDLeftSplit 89 ' ')$(__pad $global:PWDRightSplit 89 ' ')`n" DarkYellow 0
             }
-            $script:lastParent = $parent
-            
+            $Script:lastParent = $p
             switch ($columns)
             {
                 2
-                { 
-                    $nameLength = 52
-                    if($split)
-                    { $nameLength += 18 
-                    }
-                    write-host "│ INDEX │  TYPE   │  NAME                                              $splitBuffer│ INDEX │  TYPE   │  NAME" -ForegroundColor DarkGray
-                    write-host "├───────┼─────────┼─────────────────────────────────────────────────── $splitBuffer├───────┼─────────┼──────" -ForegroundColor DarkGray
+                { $w = 52 + ($(if ($split)
+                            { 18
+                            } else
+                            { 0
+                            })); & $hdr "│ INDEX │  TYPE   │  NAME$((' '*46))$sb│ INDEX │  TYPE   │  NAME" "├───────┼─────────┼$(('─'*51)) $sb├───────┼─────────┼──────"
                 }
                 3
-                { 
-                    $nameLength = 39
-                    write-host "│ INDEX │  TYPE   │  NAME                                 │ INDEX │  TYPE   │  NAME                                 │ INDEX │  TYPE   │  NAME" -ForegroundColor DarkGray #34
-                    write-host "├───────┼─────────┼────────────────────────────────────── ├───────┼─────────┼────────────────────────────────────── ├───────┼─────────┼──────" -ForegroundColor DarkGray
+                { $w = 39; $seg = "│ INDEX │  TYPE   │  NAME$(' '*33)"; & $hdr "$seg$seg│ INDEX │  TYPE   │  NAME" "├───────┼─────────┼$('─'*38) ├───────┼─────────┼$('─'*38) ├───────┼─────────┼──────"
                 }
                 4
-                { 
-                    $nameLength = 34
-                    write-host "│ INDEX │  NAME                            │ INDEX │  NAME                            │ INDEX │  NAME                            │ INDEX │  NAME" -ForegroundColor DarkGray #29
-                    write-host "├───────┼───────────────────────────────── ├───────┼───────────────────────────────── ├───────┼───────────────────────────────── ├───────┼──────" -ForegroundColor DarkGray
+                { $w = 34; $seg = "│ INDEX │  NAME$(' '*28)"; & $hdr "$seg$seg$seg│ INDEX │  NAME" "├───────┼$('─'*33) ├───────┼$('─'*33) ├───────┼$('─'*33) ├───────┼──────"
                 }
                 default
-                {
-                    $nameLength = 80
-                    write-host "│ INDEX │  TYPE   │     LAST WRITE TIME     │  NAME" -ForegroundColor DarkGray
-                    write-host "├───────┼─────────┼─────────────────────────┼──────" -ForegroundColor DarkGray
+                { $w = 80; & $hdr "│ INDEX │  TYPE   │     LAST WRITE TIME     │  NAME" "├───────┼─────────┼─────────────────────────┼──────"
                 }
             }
         }
-
         $global:virtual_offset = 0
-        if(!$WrittenVirtuals -and !$split)
-        {
-            n_write_virtual_dirs $columns $nameLength
-            $WrittenVirtuals = $true
+        if (-not $wv -and -not $split)
+        { n_write_virtual_dirs $columns $w; $wv = $true
         }
-
-        $index = if($split)
-        {
-            if($i % 2 -eq 0)
-            {
-                $i / 2
-            } else
-            {
-                $($i - 1) / 2
-            }
+        $idx = if ($split)
+        { [int][Math]::Floor($i/2)
         } else
-        {
-            $i
+        { $i
         }
-        $index = n_pad $(if($null -eq $item)
-            { "" 
+        $ix = __pad $(if ($item)
+            { "[$idx]"
             } else
-            {"[$index]"
-            }) 7 " "
-        $type = n_pad $(if($null -eq $item)
-            { "" 
-            } elseif( $isReg )
-            { "[reg]" 
-            } elseif($isSym)
-            { if($isDir)
-                {"[tun]"
+            { ''
+            }) 7 ' '
+        $ty = __pad $(if (-not $item)
+            { ''
+            } elseif ($r)
+            { '[reg]'
+            } elseif ($s)
+            { if ($d)
+                { '[tun]'
                 } else
-                {"[link]"
-                } 
-            } elseif($isDir)
-            {"[dir]"
+                { '[link]'
+                }
+            } elseif ($d)
+            { '[dir]'
             } else
-            {"[file]"
-            }) 9 " "
-        $lastWrite = n_pad "$($item.lastwritetime) " 25 " " 
-        $name = if($columns -eq 4 -and $isDir)
-        { "$("/" + $item.name)" + "/" 
+            { '[file]'
+            }) 9 ' '
+        $lw = __pad "$(if ($item) { $item.LastWriteTime }) " 25 ' '
+        $nm = if (-not $item)
+        { ''
+        } elseif ($columns -eq 4 -and $d)
+        { "/$($item.Name)/"
+        } elseif ($r)
+        { "$($item.Name)" | Split-Path -Leaf
         } else
-        { "$($item.name) " 
+        { "$($item.Name) "
         }
-        if($isSym)
-        {
-            $name += " -> $resolved"
-        } elseif($isReg)
-        {
-            $name = $name | Split-Path -Leaf
-        }
-        $name = n_pad $name $nameLength " "
-        if($isDir)
-        {
-            $canAccess = Test-Access $item.fullname
+        if ($s)
+        { $nm += " -> $res"
+        }; $nm = __pad $nm $w ' ' -substringLeft
+        $sh = if ($item)
+        { [bool]($item.Attributes -band $global:hidden_or_system)
         } else
-        {
-            try
-            { [IO.File]::OpenWrite($item.fullname).close();$canAccess = $true 
-            } catch
-            { $canAccess = $false 
-            }
+        { $false
         }
-        $sysOrHid = $item.Attributes -band $global:hidden_or_system
-        write-host -nonewline "│" -ForegroundColor DarkBlue
-        write-host -nonewline $index
-        write-host -nonewline "│" -ForegroundColor DarkGray
-        if($columns -lt 4)
+        & $wh '│' DarkBlue 1; & $wh $ix DarkGray 1; & $wh '│' DarkGray 1
+        if ($columns -lt 4)
         {
-            write-host -nonewline $type -ForegroundColor $(if( $isReg )
-                { "Red" 
-                } elseif($isSym)
-                { if($isDir)
-                    {"Magenta"
-                    } else
-                    {"DarkMagenta"
-                    } 
-                } elseif($isDir)
-                {"Cyan"
+            $tc = if ($r)
+            { 'Red'
+            } elseif ($s)
+            { if ($d)
+                { 'Magenta'
                 } else
-                {"DarkCyan"
-                })
-            write-host -nonewline "│" -ForegroundColor DarkGray
-            if($columns -lt 2)
-            {
-                write-host -nonewline $lastWrite
-                write-host -nonewline "│" -ForegroundColor DarkGray
-            }
-        }
-        write-host -nonewline:$(($i + 1 + $virtual_offset)%$columns -ne 0) $name -ForegroundColor $(if($canAccess -and !$sysOrHid)
-            { "Gray" 
-            } elseif ($canAccess -and $sysOrHidden)
-            { "DarkGray" 
-            } elseif (!$sysOrHidden -and !$canAccess)
-            { "Red" 
+                { 'DarkMagenta'
+                }
+            } elseif ($d)
+            { 'Cyan'
             } else
-            { "DarkRed" 
-            })
-        $i++
-
-        if($isDir -and $tree -and $columns -eq 1)
-        {
-            $children = Get-ChildItem $item.FullName -Force -ErrorAction SilentlyContinue
-            $children_COUNT = $children.Count
-            $j = 0
-            foreach ($child in $children)
-            {
-                if($child.name -eq "...break")
-                { break 
-                }
-                if($j -eq $children_COUNT - 1)
-                {
-                    write-host -nonewline $(n_pad "[$(n_convert_index $j)]└── " 47 " " -Left) -ForegroundColor DarkGray
-                } else
-                {
-                    write-host -nonewline $(n_pad "[$(n_convert_index $j)]├── " 47 " " -Left) -ForegroundColor DarkGray
-                }
-
-                $child_SYSORHID = $item.Attributes -band $global:hidden_or_system
-                if($child.PSIsContainer)
-                {
-                    $child_CANACCESS = Test-Access $child.fullname
-                } else
-                {
-                    try
-                    { [IO.File]::OpenWrite($child.fullname).close();$child_CANACCESS = $true 
-                    } catch
-                    { $child_CANACCESS = $false 
-                    }
-                }
-                $c_ISDIR = $child.PSIsContainer
-                $c_ISSYM = Test-IsSymLink $child
-                write-host "$(if($c_ISSYM){"l"} elseif($c_ISDIR) {"d"} else {"f"}) .. $($child.Name) $(if($c_ISSYM){"-> $($child.ResolvedTarget)"} else {''} )" -ForegroundColor $(if($child_CANACCESS -and !$child_SYSORHID)
-                    { "Gray" 
-                    } elseif ($child_CANACCESS -and $child_SYSORHID)
-                    { "DarkGray" 
-                    } elseif (!$child_SYSORHID -and !$child_CANACCESS)
-                    { "Red" 
-                    } else
-                    { "DarkRed" 
-                    })
-                $j++
+            { 'DarkCyan'
+            }
+            & $wh $ty $tc 1; & $wh '│' DarkGray 1
+            if ($columns -lt 2)
+            { & $wh $lw DarkGray 1; & $wh '│' DarkGray 1
             }
         }
-    }  
+        $nl = (($i + 1 + $global:virtual_offset) % $columns) -eq 0
+        & $wh $nm (& $col (& $acc $item) $sh) (-not $nl); $i++
+        if ($d -and $tree -and $columns -eq 1)
+        {
+            $ch = @(Get-ChildItem $item.FullName -Force -ea 0)
+            for ($j = 0; $j -lt $ch.Count; $j++)
+            {
+                $c = $ch[$j]; if ($c.Name -eq '...break')
+                { break
+                }
+                & $wh (__pad "[$(n_convert_index $j)]$(if ($j -eq $ch.Count-1){'└── '}else{'├── '})" 47 ' ' -Left) DarkGray 1
+                $cs = Test-IsSymLink $c
+                & $wh "$(if($cs){'l'}elseif($c.PSIsContainer){'d'}else{'f'}) .. $($c.Name)$(if($cs){" -> $($c.ResolvedTarget)"})" (& $col (& $acc $c) [bool]($c.Attributes -band $global:hidden_or_system)) 0
+            }
+        }
+    }
     try
-    {
-        $t = Get-Item "$pwd" -Force -ErrorAction Stop
-        if("$($t.PSProvider)" -eq "Microsoft.PowerShell.Core\Registry")
-        {
-            $subkeys = Get-RegistryKeyPropertiesAndValues -Path "$pwd"
+    { $t = Get-Item "$PWD" -Force -ea Stop; if ("$($t.PSProvider)" -eq 'Microsoft.PowerShell.Core\Registry')
+        { $sk = Get-RegistryKeyPropertiesAndValues -Path "$PWD"
         }
     } catch
-    {
-        Write-Error $_
-        return ___return $_
+    { Write-Error $_; return ___return $_
     }
-    if($null -ne $subkeys)
+    if ($null -ne $sk)
     {
-        [bool]$b_index = $subkeys.name.Count -gt 1
-        for ($i = 0; $i -lt $subKeys.name.Count; $i++)
+        $m = [bool]($sk.name.Count -gt 1)
+        for ($k = 0; $k -lt $sk.name.Count; $k++)
         {
-            $index = n_pad " n/a" 7 " "
-            $type = n_pad "[subkey]" 8 " "
-            $lastWrite = n_pad " n/a" 25 " " 
-            $name = $(if($b_index)
-                {$subkeys.name[$i]
-                } else
-                {$subkeys.name
-                })
-            $name += $(if($b_index)
-                { " -> $($subkeys.value[$i])"
-                } else
-                { " -> $($subkeys.value)"
-                })
-            $name = n_pad $name 80 " "
-            write-host -nonewline "|" -ForegroundColor DarkGray
-            write-host -nonewline $index
-            write-host -nonewline "|" -ForegroundColor DarkGray
-            write-host -nonewline $type -ForegroundColor DarkRed
-            write-host -nonewline "|" -ForegroundColor DarkGray
-            write-host -nonewline $lastWrite
-            write-host -nonewline "|" -ForegroundColor DarkGray
-            write-host $name -ForegroundColor DarkGray
+            $sn = if ($m)
+            {$sk.name[$k]
+            } else
+            {$sk.name
+            }; $sv = if ($m)
+            {$sk.value[$k]
+            } else
+            {$sk.value
+            }
+            & $wh "|$(__pad ' n/a' 7 ' ')|" DarkGray 1; & $wh (__pad '[subkey]' 8 ' ') DarkRed 1; & $wh "|$(__pad ' n/a' 25 ' ')|" DarkGray 1; & $wh (__pad "$sn -> $sv" 80 ' ') DarkGray 0
         }
     }
-    ___end 
+    ___end
 }
 New-Alias -Name n_dir -Value Format-ChildItem -Scope Global -Force
 New-Alias -Name fchi -Value Format-ChildItem -Scope Global -Force
@@ -930,7 +368,7 @@ function Show-Directories
         foreach ($p in $path)
         {
             if($null -eq $p)
-            { continue 
+            { continue
             }
             Show-Directories $p -D:$D -Tree:$Tree
         }
@@ -941,7 +379,7 @@ function Show-Directories
     $res = Get-ChildItem -Force -Path $path -depth $dep -ErrorAction SilentlyContinue | Where-Object { ($_.psiscontainer -and $D) -or !$D }
 
     if($null -eq $res)
-    { $res = Get-ChildItem -Force -Path $path -Depth $dep -ErrorAction SilentlyContinue 
+    { $res = Get-ChildItem -Force -Path $path -Depth $dep -ErrorAction SilentlyContinue
     }
 
     Format-ChildItem $res -Tree:$Tree
@@ -952,68 +390,6 @@ function Show-Directories
 }
 New-Alias -Name 'sdir' -Value 'Show-Directories' -Scope Global -Force
 
-function n_match
-{
-    [CmdletBinding()]
-    param (
-        [Parameter(Mandatory = $false, Position = 0)]
-        $string,
-        [Parameter(Mandatory = $false, Position = 1)]
-        $regex,
-        [Parameter()]
-        [switch]
-        $getMatch = $false,
-        [Parameter()]
-        $logic = "OR",
-        [Parameter()]
-        [int]$index = 0
-    )
-    if ($null -eq $string)
-    {
-        if ($getMatch)
-        { return $null 
-        }
-        return $false
-    }
-    if ($null -eq $regex)
-    {
-        if ($getMatch)
-        { return $null 
-        }
-        return $false
-    }
-    if (($string -is [System.Array]))
-    {
-        $string = $string -join "`n"
-    }
-    if ($regex -is [System.Array])
-    {
-        foreach ($r in $regex)
-        {
-            $f = g_match $string $r
-            if (($logic -eq "OR") -and $f)
-            { return $true 
-            }
-            if (($logic -eq "AND") -and !$f)
-            { return $false 
-            }
-        }
-        return ($logic -eq "AND")
-    }
-    $found = $string -match $regex
-    if ($found)
-    {
-        if ($getMatch)
-        {
-            return $Matches[$index]
-        }
-        return $true
-    }
-    if ($getMatch)
-    { return $null 
-    }
-    return $false
-}
 
 function n_log
 {
@@ -1052,927 +428,302 @@ function n_log
 function Invoke-Go
 {
     [CmdletBinding()]
-    param (
-        [Parameter()]
-        $in,
-        [Parameter()]
-        [switch]
-        $C,
-        [Parameter()]
-        [switch]
-        $A,
-        [Parameter()]
-        [switch]
-        $tree,
-        [Parameter()]
-        [switch]
-        $passthru,
-        [Parameter()]
-        $Until,
-        [Parameter()]
-        $LeftSplit,
-        [Parameter()]
-        $RightSplit,
-        [Parameter()]
-        [switch]
-        $ClearSplit,
-        [Parameter()]
-        [switch]
-        $Swap,
-        [Parameter()]
-        [string]
-        $Focus,
-        [switch]
-        $reset
-    )
-    ___start "Invoke-Go"
-    ___debug "in:$in"
-    ___debug "C:$C"
-    ___debug "A:$A"
-    ___debug "tree:$tree"
-    ___debug "passthru:$passthru"
-    ___debug "until:$until"
-    ___debug "leftSplit:$LeftSplit"
-    ___debug "rightSplit:$RightSplit"
+    param ($in, [switch]$C, [switch]$A, [switch]$tree, [switch]$passthru, $Until, $LeftSplit, $RightSplit, [switch]$ClearSplit, [switch]$Swap, [string]$Focus, [switch]$reset)
+    ___start Invoke-Go
+    foreach ($k in 'in','C','A','tree','passthru','Until','LeftSplit','RightSplit','ClearSplit','Swap','Focus','reset')
+    { ___debug "${k}:$(Get-Variable $k -ValueOnly)"
+    }
 
-    if($swap)
-    {
-        if("$pwd" -eq "$global:PWDRightSplit")
-        {
-            Set-Location "$($global:PWDLeftSplit)"
+    $SetLastDir = { param($p) if ($global:project)
+        { if ($null -eq $global:project.LastDirectory)
+            { $global:project.add("LastDirectory",$p)
+            } else
+            { $global:project.LastDirectory = $p
+            }
+        } }
+    $MoveSplit = { param($side, $path)
+        $isL = $side -eq 'L'; $cur = if ($isL)
+        { $global:PWDLeftSplit
         } else
-        {
-            Set-Location "$($global:PWDRightSplit)"
+        { $global:PWDRightSplit
         }
-    } elseif($focus -ne "")
-    {
-        switch ($Focus)
-        {
-            { __match $_.ToLower() "r(ight)?" }
-            { 
-                Set-Location "$($global:PWDRightSplit)"
-            }
-            { __match $_.ToLower() "l(eft)?" }
-            { 
-                Set-Location "$($global:PWDLeftSplit)"
-            }
-            Default
-            {
-                Write-Host "!_Invalid input:  $_  ... Expected l(eft) or r(ight)_____!`n`n$_`n" -ForegroundColor Red
-            }
+        if ($cur)
+        { Push-Location $cur
+        }
+        $resolved = Get-Path $path
+        if ($isL)
+        { $global:PWDLeftSplit = $resolved; $global:PWDL = $resolved
+        } else
+        { $global:PWDRightSplit = $resolved; $global:PWDR = $resolved
+        }
+        if ($cur)
+        { Pop-Location
         }
     }
 
-    if($reset)
+    if ($Swap)
+    { Set-Location $(if ("$PWD" -eq "$global:PWDRightSplit")
+            { "$global:PWDLeftSplit"
+            } else
+            { "$global:PWDRightSplit"
+            })
+    } elseif ($Focus)
     {
-        $ClearSplit = $true
-        $global:history = $null
-        $global:history_index = $null
-    }
-
-    if($ClearSplit)
-    {
-        $global:PWDRightSplit = $null
-        $global:PWDLeftSplit = $null
-        Invoke-Go ./
-        return ___return 
-    }
-
-    if(($null -ne $global:PWDLeftSplit -or $null -ne $global:PWDRightSplit) -and ($($null -eq $leftSplit) -and $($null -eq $rightSplit)))
-    {
-        $LeftSplit = $global:PWDLeftSplit
-    }
-    
-    if($null -ne $LeftSplit)
-    {
-        if($null -ne $global:PWDLeftSplit)
-        {
-            Push-Location $global:PWDLeftSplit
-            $pop = $true
-        }
-        $global:PWDLeftSplit = Get-Path $LeftSplit
-        $global:PWDL = $global:PWDLeftSplit
-        $null = $global:PWDL
-        if($pop)
-        {
-            Pop-Location
-        }
-        if($null -eq $global:PWDRightSplit)
-        { $global:PWDRightSplit = "$PWD" 
+        if (__match $Focus.ToLower() "r(ight)?")
+        { Set-Location "$global:PWDRightSplit"
+        } elseif (__match $Focus.ToLower() "l(eft)?")
+        { Set-Location "$global:PWDLeftSplit"
+        } else
+        { Write-Host "!_Invalid input:  $Focus  ... Expected l(eft) or r(ight)_____!`n`n$Focus`n" -ForegroundColor Red
         }
     }
 
-    if($null -ne $RightSplit)
-    {
-        if($null -ne $global:PWDRightSplit)
-        {
-            Push-Location $global:PWDRightSplit
-            $pop = $true
+    if ($reset)
+    { $ClearSplit = $true; $global:history = $null; $global:history_index = $null
+    }
+    if ($ClearSplit)
+    { $global:PWDRightSplit = $null; $global:PWDLeftSplit = $null; Invoke-Go ./; return ___return
+    }
+
+    if (($global:PWDLeftSplit -or $global:PWDRightSplit) -and ($null -eq $LeftSplit -and $null -eq $RightSplit))
+    { $LeftSplit = $global:PWDLeftSplit
+    }
+    if ($null -ne $LeftSplit)
+    { & $MoveSplit 'L' $LeftSplit; if (-not $global:PWDRightSplit)
+        { $global:PWDRightSplit = "$PWD"
         }
-        $global:PWDRightSplit = Get-Path $RightSplit
-        $global:PWDR = $global:PWDRightSplit
-        $null = $global:PWDR
-        if($pop)
-        {
-            Pop-Location
-        }
-        if($null -eq $global:PWDLeftSplit -and $null -ne $LeftSplit)
-        { $global:PWDLeftSplit = "$PWD" 
+    }
+    if ($null -ne $RightSplit)
+    { & $MoveSplit 'R' $RightSplit; if (-not $global:PWDLeftSplit -and $null -ne $LeftSplit)
+        { $global:PWDLeftSplit = "$PWD"
         }
     }
 
-    if($global:PWDLeftSplit -or $global:PWDRightSplit)
+    if ($global:PWDLeftSplit -or $global:PWDRightSplit)
     {
-        $items = @($(Get-ChildItem $global:PWDLeftSplit -Force), $(Get-ChildItem $global:PWDRightSplit -Force))
-
+        $items = @(@(Get-ChildItem $global:PWDLeftSplit -Force -ErrorAction SilentlyContinue), @(Get-ChildItem $global:PWDRightSplit -Force -ErrorAction SilentlyContinue))
         ___debug "items:`n$($items[0])`n`n$($items[1])"
-
-        if($items[0] -isnot [System.Array])
-        { $items[0] = @( if($items.Count -gt 0)
-                { $items[0] 
-                } else
-                { @() 
-                } ) 
-        }
-        if($items[1] -isnot [System.Array])
-        { $items[1] = @( if($items.Count -gt 0)
-                { $items[1] 
-                } else
-                { @() 
-                } ) 
-        }
-        return ___return $(Format-ChildItem $items)
+        return ___return (Format-ChildItem $items)
     }
 
-    if($null -ne (Get-Module persist))
-    {
-        if(Invoke-Persist clearHostOnInvokeGo?)
-        {
-            Clear-Host
-        }
+    if ((Get-Module persist) -and (Invoke-Persist clearHostOnInvokeGo?))
+    { Clear-Host
     }
-    
+
     if ($null -ne $Until)
     {
-
-        $res = Get-ChildItem -Force -Recurse $(Get-Location) | Where-Object { $_.psiscontainer } | Where-Object { $_.name -eq $Until }
-        if ($null -eq $res)
-        {
-            $res = Get-ChildItem -Force -Recurse $(Get-Location) | Where-Object { $_.psiscontainer } | Where-Object { $_.name -match $Until }
+        $dirs = Get-ChildItem -Force -Recurse (Get-Location) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer }
+        $res = @($dirs | Where-Object { $_.Name -eq $Until })
+        if (-not $res.Count)
+        { $res = @($dirs | Where-Object { $_.Name -match $Until })
         }
-        if ($null -eq $res)
-        {
-            Write-Host "Directory matching $Until not found" -ForegroundColor Yellow; 
-            return ___return
+        if (-not $res.Count)
+        { Write-Host "Directory matching $Until not found" -ForegroundColor Yellow; return ___return
         }
         if ($res.Count -gt 1)
-        {
-            Write-Host "Multiple matches for $Until" -ForegroundColor Yellow
-            Format-ChildItem $res
-            $index = Read-Host "Input index of desired directory: "
-            $res = $res[$index]
+        { Write-Host "Multiple matches for $Until" -ForegroundColor Yellow; Format-ChildItem $res; $res = @($res[[int](Read-Host "Input index of desired directory: ")])
         }
-        ___debug " -> $($res.FullName)"
-        Invoke-Go $res.FullName -A:$A -C:$C -Tree:$Tree
-        if($passthru)
-        {
-            return ___return $($res.FullName)
-        }
-        return ___return 
-
+        $dest = $res[0].FullName; ___debug " -> $dest"
+        Invoke-Go $dest -A:$A -C:$C -tree:$tree
+        return ___return $(if ($passthru)
+            { $dest
+            })
     }
 
-    if($null -eq $in)
-    {$in = "$(Get-Location)"
+    if ($null -eq $in)
+    { $in = "$(Get-Location)"
     }
-
     $global:history_navigating = $false
 
-    if($in -match "\.<")
+    if ($in -match "\.<|\.>|\.\^")
     {
-        if($in -match "[0-9]+")
-        { 
-            $num = __match $in "[1-9]([0-9]+)?" -Get
-            if("$num" -eq "")
-            {
-                $num = 1
+        $tok = if ($in -match "\.<")
+        { '<'
+        } elseif ($in -match "\.>")
+        { '>'
+        } else
+        { '^'
+        }
+        $num = if ($in -match "[0-9]+")
+        { [int]($(__match $in "[1-9]([0-9]+)?" -Get) -replace '^$', '1')
+        } else
+        { ([regex]::Matches($in, [regex]::Escape($tok))).Count
+        }
+        if ($tok -eq '^')
+        { $in = "$PWD"; for ($i = 0; $i -lt $num; $i++)
+            { $in = Split-Path $in
             }
         } else
         {
-            $num = ([regex]::Matches($in, "<")).count
-        }
-        $global:history_index -= 1 * $num
-        if($global:history_index -lt 0)
-        {
-            $global:history_index = 0
-        }
-        $in = $global:history[($global:history_index)]
-        $global:history_navigating = $true
-    } elseif($in -match "\.>")
-    {
-        if($in -match "[0-9]+")
-        { 
-            $num = __match $in "[1-9]([0-9]+)?" -Get
-            if("$num" -eq "")
-            {
-                $num = 1
+            $dir = if ($tok -eq '<')
+            { -1
+            } else
+            { 1
             }
-        } else
-        {
-            $num = ([regex]::Matches($in, ">")).count
-        }
-        $global:history_index += 1 * $num
-        if($global:history_index -gt $global:history.keys.count)
-        {
-            $global:history_index = $global:history.keys.count
-        }
-        $in = $global:history[($global:history_index)]
-        $global:history_navigating = $true
-
-    } elseif($in -match "\.\^")
-    {
-        $in = $in -replace "\."
-        if($in -match "[0-9]+")
-        { 
-            $num = __match $in "[1-9]([0-9]+)?" -Get
-            if("$num" -eq "")
-            {
-                $num = 1
+            $maxIdx = if ($global:history -is [hashtable])
+            { [Math]::Max(0, $global:history.Keys.Count - 1)
+            } else
+            { 0
             }
-        } else
-        {
-            $num = ([regex]::Matches($in, "\^")).count
-        }
-        $in = "$pwd"
-        for($i = 0; $i -lt $num; $i++)
-        {
-            $in = Split-Path $in
+            $global:history_index = [Math]::Clamp(($global:history_index + $dir * $num), 0, $maxIdx)
+            $in = $global:history[$global:history_index]; $global:history_navigating = $true
         }
     }
 
-    $D = !$A
+    $D = -not $A
     if ($global:_debug_)
-    { write-host " GO => $in`n  \ Create Missing Path? $C`n  \ Show All Item Types? $A" -ForegroundColor DarkGray 
+    { Write-Host " GO => $in`n  \ Create Missing Path? $C`n  \ Show All Item Types? $A" -ForegroundColor DarkGray
     }
+
     if ($in -eq "..")
     {
-        $in = Split-Path "$PWD"
+        $up = Split-Path "$PWD"
+        $in = if ($up)
+        { $up
+        } else
+        { "$PWD"
+        }
     } elseif ($null -ne $global:QueryResult)
     {
         ___debug "Parsing Query Results"
-        if($in -match "([0-9]+)?([a-zA-Z]+)?")
+        if ($in -match "^([0-9]+|f)([a-zA-Z]+)?$")
         {
-            if($in -match "^f$")
-            {$in = 0
-            } elseif($in -match "[a-zA-Z]+")
-            {
-                if($in -notmatch "[0-9]+")
-                {
-                    Write-Host "!_Invalid target format!    Expected [0-9]+[a-zA-Z]+   Found: $in _____!`n`n$_`n" -ForegroundColor Red
-                    return ___return
-                }
-                $in_ = n_convert_index $(__match $in "[a-zA-Z]+" -Get)
-                $in = __match $in "[0-9]+" -Get
-            }
-            $in = $([int]$in) 
-            if($global:QueryResult.length -le $in)
-            { 
-                Write-Host "Out of index for QueryResults: $in out of $(Query.Length)" -ForegroundColor Red
-                return ___return
-            }
-            $in = $global:QueryResult[$in]
-            if($null -ne $in_)
-            {
-                $dest = $(Get-ChildItem $in.FullName -Force -ErrorAction SilentlyContinue)[[int]$in_].FullName
+            $subIdx = $null; $idx = if ($in -eq 'f')
+            { 0
             } else
-            {
-                $dest = $in.FullName
+            { [int](__match $in "[0-9]+" -Get)
             }
-            ___debug " -> $dest"
-            Invoke-Go $dest -C:$C -A:$A -Tree:$Tree
-            if($passthru)
-            {
-                return ___return $dest
+            if ($in -match "[a-zA-Z]+" -and $in -ne 'f')
+            { $subIdx = [int](n_convert_index (__match $in "[a-zA-Z]+" -Get))
             }
-            return ___return
-        }
-        foreach ($s in $global:QueryResult)
-        {
-            $replaced = $s
-            if ($replaced.name -match $in)
-            {
-                if ($null -eq $arr)
-                { $arr = @($s) 
-                } else
-                { $arr += $s 
-                }
-                ___debug "   \ true"
+            if ($global:QueryResult.Length -le $idx)
+            { Write-Host "Out of index for QueryResults: $idx out of $($global:QueryResult.Length)" -ForegroundColor Red; return ___return
+            }
+            $target = $global:QueryResult[$idx]
+            $dest = if ($null -ne $subIdx)
+            { (Get-ChildItem $target.FullName -Force -ErrorAction SilentlyContinue)[$subIdx].FullName
             } else
-            {
-                ___debug "   \ false"
+            { $target.FullName
             }
+            ___debug " -> $dest"; Invoke-Go $dest -C:$C -A:$A -tree:$tree
+            return ___return $(if ($passthru)
+                { $dest
+                })
         }
-        if ($null -ne $arr)
+        $arr = @($global:QueryResult | Where-Object { $_.Name -match $in })
+        if ($arr.Count -eq 1)
+        { $in = $arr[0].FullName
+        } elseif ($arr.Count -gt 1)
         {
-            if($arr.length -eq 1)
-            { $in = $arr[0].fullname 
-            } elseif ($arr.length -gt 1)
-            {
-                Write-Host `nMultiple matches found:
-                $i = 0
-                foreach ($p in $arr)
-                {
-                    Write-Host "[$i] $($p.fullname)"
-                    $i++
-                }
-                $i = [int](Read-Host "Pick index of desired path")
-                $in = $arr[$i].$fullname
+            Write-Host "`nMultiple matches found:"
+            for ($i = 0; $i -lt $arr.Count; $i++)
+            { Write-Host "[$i] $($arr[$i].FullName)"
             }
+            $in = $arr[[int](Read-Host "Pick index of desired path")].FullName
         }
-    } elseif (Test-Path (Get-Path $in))
+    }
+
+    # Resolved after the query check, because Get-Path can clear query results
+    $resolvedPath = try
+    { Get-Path $in
+    } catch
+    { $null
+    }
+    if ($resolvedPath -and (Test-Path $resolvedPath))
     {
-        $in = Get-Path $in
-        if($null -ne $global:project)
-        {
-            if($null -eq $global:project.LastDirectory)
-            {
-                $global:project.add("LastDirectory",$in)
-            } else
-            {
-                $global:project.LastDirectory = $in
-            }
+        $in = $resolvedPath; & $SetLastDir $in; $global:last = "$PWD"
+        if ($null -eq $global:history)
+        { $global:history_index = 0; $global:history = @{ 0 = $global:last }
         }
-        $global:last = "$pwd"
-        $null = $global:last
-
-        if($null -eq $global:history)
-        {
-            $global:history_index = 0
-            $global:history = @{ $global:history_index = $global:last }
+        Set-Location "$in"
+        if (-not $global:history_navigating)
+        { $global:history_index += 1; $global:history[$global:history_index] = "$PWD"
         }
-
-        Set-Location "$($in)"
-
-        if(!$global:history_navigating)
-        {
-            $global:history_index += 1
-            $global:history[$global:history_index] = "$pwd"
-        }
-
-        $first_item = Get-ChildItem "$pwd" -Force -ErrorAction SilentlyContinue | Select-Object -First 1
-        if($first_item.PSProvider.Name -eq "Registry")
-        {
-            $global:first = $first_item.Name
+        $first = Get-ChildItem "$PWD" -Force -ErrorAction SilentlyContinue | Select-Object -First 1
+        $global:first = if ($first -and $first.PSProvider.Name -eq "Registry")
+        { $first.Name
         } else
-        {
-            $global:first = $first_item.FullName
+        { $first.FullName
         }
-        $null = $global:first
-        Show-Directories -D:$D -Tree:$Tree
+        Show-Directories -D:$D -tree:$tree
     } elseif ($C)
     {
         try
-        {
-            New-Item $in -ItemType Directory -Force -ErrorAction Stop
-            Set-Location "$($in)" -ErrorAction Stop
-            Show-Directories -D:$D -Tree:$Tree
-            if($null -ne $global:project)
-            {
-                if($null -eq $global:project.LastDirectory)
-                {
-                    $global:project.add("LastDirectory",$in)
-                } else
-                {
-                    $global:project.LastDirectory = $in
-                }
-            }
+        { New-Item $in -ItemType Directory -Force -ErrorAction Stop | Out-Null; Set-Location "$in" -ErrorAction Stop; Show-Directories -D:$D -tree:$tree; & $SetLastDir $in
         } catch
-        {
-            Write-Error $_
+        { Write-Error $_
         }
-    } elseif (!(test-path $in))
+    } else
     {
-
         if ($global:_debug_)
-        {
-            write-host "`n~~~~~~~~~~`nShortcuts:`n" -ForegroundColor DarkCyan 
-            n_log -columns 3 $global:shortcuts -ForegroundColor DarkGray 
-            write-host "`n~~~~~~~~~~    `n" -ForegroundColor DarkCyan 
+        { Write-Host "`n~~~~~~~~~~`nShortcuts:`n" -ForegroundColor DarkCyan; n_log -columns 3 $global:shortcuts -ForegroundColor DarkGray; Write-Host "`n~~~~~~~~~~    `n" -ForegroundColor DarkCyan
         }
-
+        $arr = @()
         foreach ($s in $global:shortcuts)
         {
-            ___debug "Checking shortcut: $s ~? $in"
-            if(!(Test-Path "$($s)"))
-            {
-                Write-Host "`n!_   $s   __ LISTED SHORTCUT DOES NOT EXIST __!`n`n$_`n" -ForegroundColor Yellow
-                continue
+            if (-not (Test-Path "$s"))
+            { Write-Host "`n!_   $s   __ LISTED SHORTCUT DOES NOT EXIST __!`n" -ForegroundColor Yellow; continue
             }
-            $in_regex = __stringify_regex $in
-            if ($s -match $in_regex)
-            {
-
-                if ($null -eq $arr)
-                { $arr = @($s) 
-                } else
-                { $arr += $s 
-                }
-                ___debug "   \ true"
-            } else
-            {
-                ___debug "   \ false"
+            if ($s -match (__stringify_regex $in))
+            { $arr += $s
             }
         }
-
-        if ($null -ne $arr)
+        if ($arr.Count)
         {
-            if($arr.length -eq 1)
-            { $i = 0 
-            } elseif ($arr.length -gt 1)
-            {
-                Write-Host "`nMultiple matches found:"
-                $i = __choose_item $arr $null -substringLeft
+            $idx = if ($arr.Count -eq 1)
+            { 0
+            } else
+            { Write-Host "`nMultiple matches found:"; __choose_item $arr $null -substringLeft
             }
-            ___debug " -> $($arr[$i])"
-            $null = Invoke-Go $arr[$i] -C:$C -A:$A -Tree:$Tree -PassThru
-            if($passthru)
-            {
-                return ___return $arr[$i]
-            }
-            return ___return
+            $dest = $arr[$idx]; ___debug " -> $dest"
+            $null = Invoke-Go $dest -C:$C -A:$A -tree:$tree -passthru
+            return ___return $(if ($passthru)
+                { $dest
+                })
         }
-
-        if($in -match "^([0-9]+|f)?([a-zA-Z]+)?" -and $in.length -le 2)
-        { 
-            if($in -match "^f$")
-            {$in = 0
-            } elseif($in -match "[a-zA-Z]+")
-            { 
-                if($in -notmatch "[0-9]+|f")
-                {
-                    Write-Host "!_Invalid target format!    Expected [0-9|f]+[a-zA-Z]+   Found: $in _____!`n`n$_`n" -ForegroundColor Red
-                    return ___return
+        if ($in -match "^([0-9]+|f)?([a-zA-Z]+)?$" -and $in.Length -le 2)
+        {
+            $subIdx = $null; $idx = 0
+            if ($in -match "[a-zA-Z]+" -and $in -ne 'f')
+            {
+                $letters = __match $in "[a-zA-Z]+" -Get
+                if ($in -notmatch "[0-9]+|f")
+                { Write-Host "!_Invalid target format!    Expected [0-9|f]+[a-zA-Z]+   Found: $in _____!`n" -ForegroundColor Red; return ___return
                 }
-                $in_ = "$(__match $in "[a-zA-Z]+" -Get)"
-                if($in_.StartsWith('f') -and $in_.Length -gt 1)
-                {
-                    $in_ = $in_.Substring(1)
-                    $f_ = $true
-                }
-                $in_ = n_convert_index $in_
-                if($f_)
-                { $in = 0 
+                $f_ = $letters.StartsWith('f') -and $letters.Length -gt 1
+                $subIdx = [int](n_convert_index $(if ($f_)
+                        { $letters.Substring(1)
+                        } else
+                        { $letters
+                        }))
+                $idx = if ($f_)
+                { 0
                 } else
-                { $in = __match $in "[0-9]+" -Get 
+                { [int](__match $in "[0-9]+" -Get)
                 }
+            } elseif ($in -match "^[0-9]+$")
+            { $idx = [int]$in
             }
-
-            ___debug "Parsing index: $in"
-                    
-            $children = Get-ChildItem $(Get-Location) -Force | Where-Object { $_.PSIsContainer }
-            $in = $([int]$in) 
-            $cin = $children[$in]
-            $path = if("$($cin.PsProvider)" -eq "Microsoft.PowerShell.Core\Registry")
-            { $cin.name 
+            $cin = @(Get-ChildItem (Get-Location) -Force | Where-Object { $_.PSIsContainer })[$idx]
+            $path = Get-Path $(if ($cin.PSProvider.Name -eq "Registry")
+                { $cin.Name
+                } else
+                { $cin.FullName
+                })
+            $dest = if ($null -ne $subIdx)
+            { (Get-ChildItem $path -Force -ErrorAction SilentlyContinue)[$subIdx].FullName
             } else
-            { $cin.FullName 
+            { $path
             }
-            $path = Get-Path $path
-            if($null -ne $in_)
-            {
-                $dest = $(Get-ChildItem $path -Force -ErrorAction SilentlyContinue)[[int]$in_].FullName 
-            } else
-            {
-                $dest = $path
-            }
-            ___debug " -> $dest"
-            Invoke-Go $dest -C:$C -A:$A -Tree:$Tree
-            if($passthru)
-            {
-                return ___return $passthru
-            }
-            return ___return
+            ___debug " -> $dest"; Invoke-Go $dest -C:$C -A:$A -tree:$tree
+            return ___return $(if ($passthru)
+                { $dest
+                })
         }
         Write-Host "Path :  '$in'  : does not exist in this context" -ForegroundColor Red
     }
     ___end
 }
 
-function Get-PathPipe
-{
-    [CmdletBinding()]
-    param (
-        [Parameter(ValueFromPipeline)]
-        $pipe
-    )
-    ___start 'Get-PathPipe'
 
-    return ___return $(Get-Path $pipe)
-}
-
-function ConvertTo-LixuxPathDelimiter ($path, [switch]$help)
-{
-    ___start 'ConvertTo-LixuxPathDelimiter'
-    ___debug "initial:path:$path"
-
-    if($help)
-    {
-        ___end
-        return "ConvertTo-LixuxPathDelimiter [-path] <string[]> [-help]`nReplaces every \ with /. Accepts one path or an array."
-    }
-
-    $result = $path -replace "\\","/"
-    ___debug "result:$result"
-    return ___return $result
-}
-
-function Get-DosPath
-{
-    param (
-        [Parameter(Mandatory = $true)]
-        [string]$FilePath
-    )
-
-    ___start Get-DosPath
-    ___debug "initial:FilePath:$FilePath"
-
-    if(-not (__isWindows))
-    {
-        ___end
-        Write-Error "Get-DosPath: DOS short paths only exist on Windows."
-        return
-    }
-
-    try
-    {
-        if(-not (Test-Path -LiteralPath $FilePath))
-        { throw "File or directory not found: $FilePath"
-        }
-        # .NET and Win32 don't follow PowerShell's current location
-        $full = (Resolve-Path -LiteralPath $FilePath).ProviderPath
-        ___debug "full:$full"
-
-        $signature = @"
-[DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-public static extern int GetShortPathName(
-    string lpszLongPath,
-    System.Text.StringBuilder lpszShortPath,
-    int cchBuffer);
-"@
-        Add-Type -MemberDefinition $signature -Name Win32Utils -Namespace Win32
-
-        $shortPath = New-Object System.Text.StringBuilder 260
-        $length = [Win32.Win32Utils]::GetShortPathName($full, $shortPath, $shortPath.Capacity)
-        if($length -gt $shortPath.Capacity)
-        {
-            ___debug "buffer:growing to $length"
-            $shortPath = New-Object System.Text.StringBuilder $length
-            $length = [Win32.Win32Utils]::GetShortPathName($full, $shortPath, $shortPath.Capacity)
-        }
-        if($length -eq 0)
-        { throw "Could not retrieve short path name for: $full"
-        }
-
-        $result = (Set-ExtensionLowercase $shortPath.ToString()).Replace("\", "/")
-        ___debug "result:$result"
-        ___end
-        return $result
-    } catch
-    {
-        ___end
-        Write-Error $_.Exception.Message
-    }
-}
-
-function Get-Path
-{
-    [CmdletBinding()]
-    param (
-        [switch]$exists,
-        [switch]$notexists,
-        [Alias('c')]
-        [switch]$clip,
-        [switch]$ignoreSymlink,
-        [switch]$dosFormat,
-        [switch]$help,
-        [switch]$confirm,
-        [Parameter(ValueFromRemainingArguments)]
-        $a_
-    )
-
-    ___start Get-Path
-    $resolve = !$ignoreSymlink
-    # Remaining arguments arrive as a List, so flatten to a real array
-    $paths = @($a_ | ForEach-Object { $_ })
-    ___debug "exists:$exists notexists:$notexists clip:$clip"
-    ___debug "resolve:$resolve dosFormat:$dosFormat confirm:$confirm help:$help"
-    ___debug "count:$($paths.Count) a_:.$paths."
-
-    if($help -or ($paths.Count -eq 1 -and "$($paths[0])" -eq "help" -and -not (Test-Path help)))
-    {
-        ___debug "help:showing"
-        ___end
-        return @'
-## NAME
-Get-Path - Resolve a path, index, query result or volume spec to a full path.
-
-## SYNOPSIS
-Get-Path [[-a_] <object[]>] [-exists|-notexists] [-clip] [-ignoreSymlink]
-         [-dosFormat] [-confirm] [-help]
-
-## INPUT
-(nothing)        Pick a folder in the current directory.
-path             Existing paths resolve to full paths. Others are normalized.
-file/dir object  Its full path.
-3 or f           Item by index (f = first) from QueryResult or current directory.
-text             Name match against QueryResult, if set.
-m:<regex>        Matching names in the current directory, joined by ";".
-vol::LABEL::path Path on the volume with that label.
-
-## PARAMETERS
--exists          Returns True/False.
--notexists       Returns True/False, inverted.
--clip, -c        Copies the result to the clipboard instead of returning it.
--ignoreSymlink   Returns the link itself, not its target.
--dosFormat       Windows path format (Windows only).
--confirm         Asks y/N before overwriting the clipboard.
--help            Shows this text.
-'@
-    }
-
-    if($exists -and $notexists)
-    {
-        Write-Error "Get-Path: -exists and -notexists cannot be used together."
-        ___end
-        return
-    }
-
-    if($paths.Count -eq 0 -or ($paths.Count -eq 1 -and "$($paths[0])" -eq ""))
-    {
-        ___debug "choose:prompting"
-        $items = @(Get-ChildItem -Path "$PWD" -Force | Where-Object { $_.PSIsContainer })
-        $index = if($items)
-        { __choose_item $items -substringLeft 
-        }
-        ___debug "choose:index:$index"
-        if($null -eq $index -or $index -lt 0 -or $index -ge $items.Count)
-        {
-            ___debug "choose:nothing selected"
-            ___end
-            return
-        }
-        $paths = @($items[$index].FullName)
-    }
-
-    $result = $null
-    $convert = $true
-
-    if($paths.Count -gt 1)
-    {
-        ___debug "multi:resolving each"
-        $result = @($paths | ForEach-Object {
-                Get-Path -exists:$exists -notexists:$notexists -ignoreSymlink:$ignoreSymlink -dosFormat:$dosFormat -a_ $_
-            })
-        # Items are already converted
-        $convert = $false
-    } elseif($exists -or $notexists)
-    {
-        $found = [bool](Test-Path $paths[0])
-        ___debug "test:found:$found"
-        ___end
-        return ___return ($found -ne [bool]$notexists)
-    } else
-    {
-        $in = $paths[0]
-        $l_ = "$(Get-Location)"
-        ___debug "l_:$l_"
-
-        switch ($in)
-        {
-            { $_ -is [System.IO.FileSystemInfo] }
-            {
-                ___debug "case:System.IO object"
-                $result = if($resolve -and (Test-IsSymLink $_) -and $_.ResolvedTarget)
-                { $_.ResolvedTarget
-                } else
-                { $_.FullName
-                }
-                break
-            }
-            { Test-Path $_ }
-            {
-                ___debug "case:existing path:$_"
-                try
-                {
-                    # Literal first, so names with [ ] work
-                    $found = if(Test-Path -LiteralPath $_)
-                    { @(Get-Item -LiteralPath $_ -Force -ErrorAction Stop)
-                    } else
-                    { @(Get-Item $_ -Force -ErrorAction Stop)
-                    }
-                } catch
-                {
-                    Write-Error "Get-Path: path exists but cannot be read: $_"
-                    break
-                }
-                $result = @(foreach($item in $found)
-                    {
-                        $isSym = Test-IsSymLink $item
-                        $isReg = $item.PSProvider.Name -eq "Registry"
-                        ___debug "item:$item isSym:$isSym isReg:$isReg"
-                        $res = if($isSym -and $resolve)
-                        { $item.ResolvedTarget 
-                        } elseif($isReg)
-                        { $item.Name 
-                        } else
-                        { $item.FullName 
-                        }
-                        if(-not $res)
-                        { $res = $item.Name 
-                        }
-                        $res -replace "HKEY_LOCAL_MACHINE", "HKLM:" -replace "HKEY_CURRENT_USER", "HKCU:"
-                    })
-                break
-            }
-            { $null -ne $global:QueryResult }
-            {
-                $query = @($global:QueryResult)
-                ___debug "case:query results:count:$($query.Count)"
-                if($_ -match "^([0-9]+|f)$")
-                {
-                    $i = if($_ -eq "f")
-                    { 0 
-                    } else
-                    { [int]"$_" 
-                    }
-                    ___debug "query:index:$i"
-                    if($i -ge $query.Count)
-                    {
-                        Write-Error "Get-Path: index $i out of range for $($query.Count) query results."
-                        break
-                    }
-                    $result = $query[$i].FullName
-                    $global:QueryResult = $null
-                    break
-                }
-                # Fall back to a literal match if the input is not valid regex
-                $pattern = "$_"
-                try
-                { $null = [regex]::new($pattern) 
-                } catch
-                { $pattern = [regex]::Escape($pattern) 
-                }
-                $found = @($query | Where-Object { $_.Name -match $pattern })
-                ___debug "query:pattern:$pattern matches:$($found.Count)"
-                if($found.Count -eq 1)
-                {
-                    $result = $found[0].FullName
-                } elseif($found.Count -gt 1)
-                {
-                    Write-Host "`nMultiple matches found:"
-                    for($i = 0; $i -lt $found.Count; $i++)
-                    { Write-Host "[$i] $($found[$i].FullName)"
-                    }
-                    $pick = Read-Host "Pick index of desired path"
-                    ___debug "query:pick:$pick"
-                    if($pick -notmatch '^\d+$' -or [int]$pick -ge $found.Count)
-                    {
-                        Write-Error "Get-Path: invalid selection '$pick'."
-                        break
-                    }
-                    $result = $found[[int]$pick].FullName
-                }
-                if($result)
-                {
-                    $global:QueryResult = $null
-                    break
-                }
-                # No match: let the cases below try
-            }
-            { $_ -match "^m:.+$" }
-            {
-                $regex = ($_ -split ":", 2)[1]
-                ___debug "case:name regex:$regex"
-                $names = @(Get-ChildItem -LiteralPath $l_ -Force | Where-Object { $_.Name -match $regex } | ForEach-Object { $_.FullName })
-                ___debug "regex:matches:$($names.Count)"
-                if($names)
-                { $result = $names -join ";" 
-                }
-                break
-            }
-            { $_ -match "^([0-9]+|f)$" }
-            {
-                $i = if($_ -eq "f")
-                { 0 
-                } else
-                { [int]"$_" 
-                }
-                $children = @(Get-ChildItem -LiteralPath $l_ -Force)
-                ___debug "case:index:$i of $($children.Count)"
-                if($i -ge $children.Count)
-                {
-                    Write-Error "Get-Path: index $i out of range for current directory."
-                    break
-                }
-                $item = $children[$i]
-                $result = if($resolve -and (Test-IsSymLink $item) -and $item.ResolvedTarget)
-                { $item.ResolvedTarget
-                } else
-                { $item.FullName
-                }
-                break
-            }
-            { $_ -match "vol::(.+)::(.+)" }
-            {
-                ___debug "case:volume:$_"
-                $vol = n_match $_ "vol::(.+)::(.+)" -getMatch -index 1
-                $rest = n_match $_ "vol::(.+)::(.+)" -getMatch -index 2
-                $letter = Get-Volume | Where-Object { $_.FileSystemLabel -eq $vol } | Select-Object -First 1 -ExpandProperty DriveLetter
-                ___debug "volume:label:$vol letter:$letter"
-                if(-not $letter)
-                {
-                    Write-Error "Get-Path: no drive letter for volume '$vol'."
-                    break
-                }
-                $result = "${letter}:$rest" -replace "(?!^)\\\\","\" -replace "\\","/"
-                $convert = $false
-                break
-            }
-            Default
-            {
-                ___debug "case:unresolved path:$_"
-                $result = $_ -replace "(?!^)\\\\","\" -replace "\\","/" -replace "HKEY_LOCAL_MACHINE", "HKLM:" -replace "HKEY_CURRENT_USER", "HKCU:"
-            }
-        }
-    }
-
-    if($null -eq $result -or "$result" -eq "")
-    {
-        ___debug "result:none"
-        ___end
-        return
-    }
-
-    if($convert)
-    { $result = @($result | ForEach-Object { ConvertTo-LixuxPathDelimiter $_ })
-    }
-
-    # Multiple inputs were already DOS formatted one by one
-    if($dosFormat -and (__IsWindows) -and $paths.Count -eq 1)
-    {
-        ___debug "dos:converting"
-        $result = @($result | ForEach-Object { Get-DosPath $_ })
-    }
-
-    # A single item is returned as a scalar, as before
-    if(@($result).Count -eq 1)
-    { $result = @($result)[0] 
-    }
-    ___debug "result:$result"
-
-    if($clip)
-    {
-        if($confirm)
-        {
-            $answer = Read-Host "Replace clipboard with '$result' [y/N]"
-            ___debug "confirm:answer:$answer"
-            if($answer -notmatch '^\s*y(es)?\s*$')
-            {
-                ___end
-                return
-            }
-        }
-        Set-Clipboard $result
-        ___end
-        return
-    }
-
-    return ___return $result
-}
-
-New-Alias -Name gtp -Value Get-Path -Scope Global -Force
-function Get-Root ($inputObject)
-{
-
-    if($null -eq $inputObject)
-    { $inputObject = "$(Get-Location)" 
-    } 
-    if($inputObject -is [string])
-    {
-        $inputObject = $inputObject -replace ".+?::\\\\","\\"
-
-        $d = if($inputObject -match "\\")
-        {"\\"
-        } else
-        {"/"
-        }
-
-        if($inputObject -match "^[A-Z]:")
-        {
-            return __match $inputObject "(^[A-Z]:$d)" -Get -Index 1
-        } elseif($inputObject -match "^$d$d.+?")
-        {
-            return __match $inputObject "(^$d$d.+?$d)" -Get -Index 1
-        }
-    }
-}
+. "$PSScriptRoot/nav.helpers.ps1"

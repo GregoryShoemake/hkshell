@@ -1,217 +1,175 @@
-function q_debug ($message, $messageColor, $meta)
+function ConvertTo-BytesString ($bytes)
 {
-    if (!$global:_debug_)
-    { return 
-    }
-    if ($null -eq $messageColor)
-    { $messageColor = "Gray" 
-    }
-    Write-Host "    \\$message" -ForegroundColor $messageColor
-    if ($null -ne $meta)
+    $units = [ordered]@{ PB=1PB; TB=1TB; GB=1GB; MB=1MB; KB=1KB }
+    foreach ($k in $units.Keys)
     {
-        write-Host -NoNewline " $meta " -ForegroundColor Yellow
-    }
-}
-function q_debug_function ($function, $functionColor, $meta)
-{
-    if (!$global:_debug_)
-    { return 
-    }
-    if ($null -eq $messageColor)
-    { $messageColor = "Gray" 
-    }
-    Write-Host ">_ $function" -ForegroundColor $functionColor
-    if ($null -ne $meta)
-    {
-        write-Host -NoNewline " $meta " -ForegroundColor Yellow
-    }
-}
-
-function q_isnot ($obj, $class)
-{
-    if ($null -eq $obj)
-    { return $null -ne $class 
-    }
-    if ($null -eq $class)
-    { return $true 
-    }
-    if ($class -is [System.Array])
-    {
-        foreach ($c in $class)
-        {
-            if ($obj -is $c)
-            { return $false 
-            }
+        if ($bytes -gt $units[$k])
+        { return "$([Math]::Round($bytes / $units[$k], 3)) $k"
         }
-        return $true
     }
-    return $obj -isnot [type](__replace $class @("\[", "]"))
-}
-
-
-function q_parseString ($stringable)
-{
-    if ($stringable -is [string])
-    { return $stringable 
-    }
-    if ($null -eq $stringable)
-    { return "" 
-    }
-    if ($PSVersionTable.PSVersion.Major -ge 3)
-    {
-        return Out-String -InputObject $stringable -Width 100
-    } elseif ($stringable -is [System.Array])
-    {
-        return $stringable -join "`n"
-    } else
-    { return "$stringable" 
-    }
-}
-
-function q_convert_bytes_string ($bytes)
-{
-    if ($bytes / 1PB -gt 1)
-    {
-        return "$([Math]::Round($bytes / 1PB, 3)) PB"
-    }
-    if ($bytes / 1TB -gt 1)
-    {
-        return "$([Math]::Round($bytes / 1TB, 3)) TB"
-    }
-    if ($bytes / 1GB -gt 1)
-    {
-        return "$([Math]::Round($bytes / 1GB, 3)) GB"
-    }
-    if ($bytes / 1MB -gt 1)
-    {
-        return "$([Math]::Round($bytes / 1MB, 3)) MB"
-    }
-    if ($bytes / 1KB -gt 1)
-    {
-        return "$([Math]::Round($bytes / 1KB, 3)) KB"
-    }
-    return "$bytes bytes"
-}
-
-function Get-Resolution ([switch] $hashtable)
-{
-    $res = Get-CimInstance CIM_VideoController | Where-Object { $_.CurrentHorizontalResolution } | Select-Object SystemName, CurrentHorizontalResolution, CurrentVerticalResolution | Foreach-Object { return @($_.CurrentHorizontalResolution, $_.CurrentVerticalResolution) }
-    if($hashtable)
-    {
-        return @{HorizontalResolution = $res[0]; VerticalResolution = $res[1] }
-    } else
-    {
-        return $res
-    }
+    "$bytes bytes"
 }
 
 function Get-DirectorySum
 {
     [CmdletBinding()]
     param (
-        [Parameter()]
-        $directory,
-        [Parameter()] [switch]
-        $ls,
-        [Parameter()] [switch]
-        $string
+        [Parameter(Position = 0, ValueFromPipeline = $true)]
+        $Directory,
+        [switch]$ls,
+        [switch]$string
     )
-    if ($null -eq $directory)
+
+    begin
     {
-        if ($global:prolix)
-        { Write-Host Measuring current directory -ForegroundColor DarkRed 
-        }
-        $directory = "$(Get-Location)"
+        $targets = [System.Collections.Generic.List[object]]::new()
     }
-    if ($ls)
+
+    process
     {
-        $directory = Get-ChildItem $directory
-    }
-    if ($directory -isnot [string])
-    {
-        if ($directory -is [System.IO.FileInfo])
+        if ($null -eq $Directory)
         {
-            $directory = $directory.parent.fullname
-        } elseif ($directory -is [System.IO.DirectoryInfo])
-        {
-            $directory = $directory.fullname
-        } elseif ($directory -is [System.Array])
-        {
-            foreach ($d in $directory)
-            {
-                $s = dirsum $d
-                if ($string)
-                { $s = q_convert_bytes_string $s 
-                }
-                $n = $d.name
-                while ($n.length -lt 25)
-                {
-                    if ($n.length % 2 -eq 1)
-                    {
-                        $n += " "
-                    } else
-                    {
-                        $n += "."
-                    }
-                }
-                if ($n.Length -gt 25)
-                {
-                    $n = $n.Substring(0, 25)
-                }
-                write-host "$n $s"
-            }
+            $targets.Add((Get-Location).Path)
             return
+        }
+
+        if ($Directory -is [System.Array])
+        {
+            foreach ($item in $Directory)
+            {
+                if ($null -ne $item)
+                { $targets.Add($item)
+                }
+            }
         } else
         {
-            Write-Host Argument type $($directory.GetType()) is not a valid type -ForegroundColor Red
+            $targets.Add($Directory)
+        }
+    }
+
+    end
+    {
+        $sumEntry = {
+            param($target)
+
+            if ($target -is [System.IO.FileInfo])
+            {
+                return [PSCustomObject]@{
+                    Name  = $target.Name
+                    Bytes = [int64]$target.Length
+                }
+            }
+
+            $path = if ($target -is [System.IO.DirectoryInfo])
+            {
+                $target.FullName
+            } else
+            {
+                [string]$target
+            }
+
+            $resolved = (Resolve-Path -LiteralPath $path -ErrorAction SilentlyContinue)?.Path
+            if (-not $resolved)
+            {
+                Write-Warning "Path not found: $path"
+                return $null
+            }
+
+            $item = Get-Item -LiteralPath $resolved -Force -ErrorAction SilentlyContinue
+            if ($item -is [System.IO.FileInfo])
+            {
+                return [PSCustomObject]@{
+                    Name  = $item.Name
+                    Bytes = [int64]$item.Length
+                }
+            }
+
+            $measure = Get-ChildItem -LiteralPath $resolved -Recurse -Force -File -ErrorAction SilentlyContinue |
+                Measure-Object -Property Length -Sum
+
+            $bytes = [int64]($measure.Sum ?? 0)
+            return [PSCustomObject]@{
+                Name  = $item.Name
+                Bytes = $bytes
+            }
+        }
+
+        $formatBytes = {
+            param([int64]$bytes)
+            if (Get-Command ConvertTo-BytesString -ErrorAction SilentlyContinue)
+            {
+                return (ConvertTo-BytesString $bytes)
+            }
+            return "$bytes B"
+        }
+
+        if ($ls)
+        {
+            $entries = foreach ($t in $targets)
+            {
+                $basePath = if ($t -is [System.IO.DirectoryInfo])
+                { $t.FullName
+                } elseif ($t -is [System.IO.FileInfo])
+                { $t.DirectoryName
+                } else
+                { [string]$t
+                }
+
+                foreach ($child in (Get-ChildItem -LiteralPath $basePath -Force -ErrorAction SilentlyContinue))
+                {
+                    $entry = & $sumEntry $child
+                    if ($null -eq $entry)
+                    { continue
+                    }
+
+                    $displayVal = if ($string)
+                    { & $formatBytes $entry.Bytes
+                    } else
+                    { $entry.Bytes
+                    }
+                    $name = $entry.Name
+                    if ($name.Length -gt 25)
+                    {
+                        $name = $name.Substring(0, 25)
+                    } else
+                    {
+                        $name = $name.PadRight(25, '.')
+                    }
+                    Write-Host "$name $displayVal"
+                }
+            }
             return
         }
+
+        if ($targets.Count -eq 1)
+        {
+            $entry = & $sumEntry $targets[0]
+            if ($null -eq $entry)
+            { return $null
+            }
+            return $(if ($string)
+                { & $formatBytes $entry.Bytes
+                } else
+                { $entry.Bytes
+                })
+        }
+
+        $results = foreach ($t in $targets)
+        {
+            $entry = & $sumEntry $t
+            if ($null -eq $entry)
+            { continue
+            }
+            [PSCustomObject]@{
+                Name  = $entry.Name
+                Bytes = $entry.Bytes
+                Size  = & $formatBytes $entry.Bytes
+            }
+        }
+        return $results
     }
-    $sum = Get-ChildItem $directory -Recurse -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum -ErrorAction SilentlyContinue | Select-Object -expand sum -ErrorAction SilentlyContinue
-    if ($string)
-    {
-        return q_convert_bytes_string $sum
-    }
-    return $sum
 }
 New-Alias -Name dirsum -Value Get-DirectorySum -Scope Global -Force
-function q_between ($val, $min, $max)
-{
-    if ($val -lt $min)
-    { return $false 
-    }
-    return $val -lt $max
-}
-
-function q_get_ext ($filename)
-{
-    if ($filename -is [System.IO.FileInfo])
-    {
-        $filename = $filename.name
-    }
-    if ($filename -isnot [string])
-    {
-        Write-Host Argument type $($filename.GetType()) is not a valid type -ForegroundColor Red
-        return
-    }
-    $d = -1
-    $l = $filename.length
-    $ext = ""
-    for ($i = $l - 1; q_between $i -1 $l; $i += $d)
-    {
-        if ($d -ne -1)
-        {
-            $ext += $filename[$i]
-        }
-        if ($d -eq 0)
-        { $d ++ 
-        }
-        if (($filename[$i] -eq ".") -and ($ext.length -eq 0))
-        { $d = 0 
-        }
-    }
-    return $ext
-}
 
 function Get-AllVolumes
 {
@@ -226,101 +184,163 @@ function Get-AllVolumes
         [Parameter()]
         [string]$expand
     )
+
     if ($info)
     {
-        $i =
-        '
+        $i = @'
 .SYNOPSIS
-    Attempts to return a list of all volumes that are fixed and have assinged drive letters with Get-Volume
+    Attempts to return a list of all volumes that are fixed/removable and have assigned drive letters.
 
-    If the instance of powershell does not have that command it tries Get-WmiObject and returns a list of all volumes that are NTFS, FAT32, or EXFAT and have assigned drive letters
+    On Windows PowerShell 5.1 and PowerShell 7+ (pwsh), tries Get-Volume first, then falls back
+    to Get-CimInstance / Get-WmiObject Win32_Volume when needed. On Linux, enumerates block
+    devices from /sys/block and /dev.
 
-    return value is in the form of a hash of format:
-    $hash = @{ Function = "Get-Volume"; Volumes = $volumes } or
-    $hash = @{ Function = "Get-WmiObject"; Volumes = $volumes }
+    Return value is a hashtable:
+    @{ Function = "Get-Volume"; Volumes = $volumes }
+    @{ Function = "Get-CimInstance"; Volumes = $volumes }
+    @{ Function = "Get-WmiObject"; Volumes = $volumes }
+    @{ Function = "LinuxBlockDevices"; Volumes = $volumes }
 
 .PARAMS
-    [Parameter()]
-    [switch]
-    $forceWMI
-
-    -forceWMI can be passed to force the usage of Get-WmiObject
-        '
+    -forceWMI   Forces CIM/WMI Win32_Volume query instead of Get-Volume.
+    -expand     Returns "Volumes" (v/vol/volumes) or "Function" (f/fn/func/function).
+'@
         OutInfo $i
         return
     }
-    
-    if($IsLinux)
-    {
-        return Get-ChildItem /dev | Where-Object { $_.name -match "^s.+?[0-9]+" -and $_.group -eq "disk" }
+
+    $selectReturn = {
+        param([string]$fnName, $vols)
+        $hash = @{ Function = $fnName; Volumes = $vols }
+        if ([string]::IsNullOrWhiteSpace($expand))
+        {
+            return $hash
+        }
+
+        switch -Regex ($expand.ToLowerInvariant())
+        {
+            '^v(s|ol(s|ume(s)?)?)?$'
+            { return $hash.Volumes
+            }
+            '^f(o{2}|u?n(c(tion)?)?)?$'
+            { return $hash.Function
+            }
+            default
+            {
+                Write-Warning "Unrecognized argument for -expand: $expand"
+                return $hash
+            }
+        }
     }
-    
+
+    $isWindowsHost = if ($null -ne (Get-Variable -Name IsWindows -ErrorAction SilentlyContinue))
+    {
+        [bool]$IsWindows
+    } else
+    {
+        $true
+    }
+
+    $isLinuxHost = if ($null -ne (Get-Variable -Name IsLinux -ErrorAction SilentlyContinue))
+    {
+        [bool]$IsLinux
+    } else
+    {
+        $false
+    }
+
+    if ($isLinuxHost)
+    {
+        $devs = Get-ChildItem -Path /dev -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name -match '^(sd|nvme|vd|xvd|mmcblk).*[0-9p]'
+        }
+        return (& $selectReturn 'LinuxBlockDevices' @($devs))
+    }
+
+    if (-not $isWindowsHost)
+    {
+        Write-Warning "Get-AllVolumes: unsupported OS platform."
+        return (& $selectReturn 'Unsupported' @())
+    }
+
+    $queryCimOrWmi = {
+        if (Get-Command -Name Get-CimInstance -ErrorAction SilentlyContinue)
+        {
+            $vols = Get-CimInstance -ClassName Win32_Volume -ErrorAction Stop | Where-Object {
+                ($_.DriveLetter -match '^[A-Za-z]:?$') -and
+                (@('NTFS', 'FAT32', 'EXFAT') -contains ($_.FileSystem -as [string]).ToUpperInvariant())
+            }
+            return @{ Function = 'Get-CimInstance'; Volumes = @($vols) }
+        }
+
+        if (Get-Command -Name Get-WmiObject -ErrorAction SilentlyContinue)
+        {
+            $vols = Get-WmiObject -Class Win32_Volume -ErrorAction Stop | Where-Object {
+                ($_.DriveLetter -match '^[A-Za-z]:?$') -and
+                (@('NTFS', 'FAT32', 'EXFAT') -contains ($_.FileSystem -as [string]).ToUpperInvariant())
+            }
+            return @{ Function = 'Get-WmiObject'; Volumes = @($vols) }
+        }
+
+        throw "Neither Get-CimInstance nor Get-WmiObject is available."
+    }
+
     if ($forceWMI)
     {
-        $volumes = Get-WmiObject Win32_Volume | Where-Object { ($_.driveLetter -match "[A-Z]") -and (@("NTFS", "FAT32", "EXFAT") -contains $_.FileSystem) }
-        $hash = @{ Function = "Get-WmiObject"; Volumes = $volumes }
-        if($expand.toLower() -match "v(ol(ume(s)?)?)?")
-        { return $hash.Volumes 
-        } elseif ($expand.toLower() -match "f((un|n)(c(tion)?)?)?")
-        { return $hash.Function 
-        } elseif ($expand -ne "")
-        { Write-Host "Unrecognized argument for -expand: $expand" 
-        }
-        return $hash
+        $cimResult = & $queryCimOrWmi
+        return (& $selectReturn $cimResult.Function $cimResult.Volumes)
     }
-    try
+
+    if (Get-Command -Name Get-Volume -ErrorAction SilentlyContinue)
     {
-        $volumes = Get-Volume | Where-Object { ($_.driveLetter -match "[A-Z]") -and ($_.DriveType -match "Fixed|Removable") }
-        $hash = @{ Function = "Get-Volume"; Volumes = $volumes }
-        if($expand.toLower() -match "v(s)?$|vol(s)?$|volume(s)?$")
-        { return $hash.Volumes 
-        } elseif ($expand.toLower() -match "f$|fn$|fun$|func$|foo$|function$")
-        { return $hash.Function 
-        } elseif ($expand -ne "")
-        { Write-Host "Unrecognized argument for -expand: $expand" 
+        try
+        {
+            $volumes = Get-Volume -ErrorAction Stop | Where-Object {
+                ($_.DriveLetter -match '^[A-Za-z]$') -and ($_.DriveType -match 'Fixed|Removable')
+            }
+            return (& $selectReturn 'Get-Volume' @($volumes))
+        } catch [System.Management.Automation.CommandNotFoundException]
+        {
+            # Fall through to CIM/WMI
+        } catch
+        {
+            Write-Verbose "Get-Volume failed ($($_.Exception.Message)); falling back to CIM/WMI."
         }
-        return $hash
-    } catch [System.Management.Automation.CommandNotFoundException]
-    {
-        $volumes = Get-WmiObject Win32_Volume | Where-Object { ($_.driveLetter -match "[A-Z]") -and (@("NTFS", "FAT32", "EXFAT") -contains $_.FileSystem) }
-        $hash = @{ Function = "Get-WmiObject"; Volumes = $volumes }
-        if($expand.toLower() -match "v(ol(ume(s)?)?)?")
-        { return $hash.Volumes 
-        } elseif ($expand.toLower() -match "f((un|n)(c(tion)?)?)?")
-        { return $hash.Function 
-        } elseif ($expand -ne "")
-        { Write-Host "Unrecognized argument for -expand: $expand" 
-        }
-        return $hash
     }
+
+    $fallback = & $queryCimOrWmi
+    return (& $selectReturn $fallback.Function $fallback.Volumes)
 }
 New-Alias -Name allvol -Value Get-AllVolumes -Scope Global -Force
 
-
-
 <#
 .SYNOPSIS
-    Unified filesystem query engine supporting horizontal (breadth-first), vertical (depth-first),
-    and reverse (upward) searches with regex name/content filtering and .not directory pruning.
+    Unified filesystem query engine supporting horizontal, vertical, and reverse (upward)
+    searches with wildcard filtering, regex name/content matching, and .not directory pruning.
 
 .DESCRIPTION
     Invoke-Query (alias: query) dispatches searches across three directional engines powered by
     Invoke-FastQuery:
-      - Horizontal (Default): Level-by-level breadth-first downward search via hquery.
-      - Vertical (-vertical): Standard downward search via vquery.
+      - Horizontal (Default): Level-by-level downward search, 10 levels deep by default, via hquery.
+      - Vertical (-vertical): Searches only the starting folder, or all subfolders with -recurse,
+        via vquery.
       - Reverse (-reverse): Upward parent-directory traversal via rquery.
 
     Any directory containing a '.not' marker file is automatically skipped and pruned.
-    Supports regex matching against item names (-name, Position 0) and file contents (-content),
-    using AND logic when both are supplied. Also supports pipeline input, result caching
+
+    The first positional argument (-filter) is a wildcard, not a regex. Use -name to match item
+    names by regex and -content to match file contents by regex. When several of these are
+    supplied, an item must satisfy all of them. Also supports pipeline input, result caching
     ($global:QueryResult), and custom formatting via Format-ChildItem.
 
 .PARAMETER filter
-    (Position 0 )Fast filesystem wildcard filter (* and ? only, e.g., "*.rs") applied at the OS enumeration level.
+    (Position 0) Fast wildcard filter (* and ? only, e.g., "*.rs") matched against item names.
+    Text without a wildcard is wrapped automatically, so "router" becomes "*router*".
 
 .PARAMETER path
-    (Position 1) The starting directory (or FileInfo/DirectoryInfo object). Defaults to the
-    current location.
+    (Position 1) The starting directory (or FileInfo/DirectoryInfo object). Relative paths are
+    resolved against the current PowerShell location. A file uses its parent folder. Defaults
+    to the current location.
 
 .PARAMETER name
     Regular expression pattern matched against file and directory names.
@@ -329,7 +349,7 @@ New-Alias -Name allvol -Value Get-AllVolumes -Scope Global -Force
     Displays this detailed explanation and usage examples in the console.
 
 .PARAMETER vertical
-    Uses vertical downward search (vquery) instead of the default horizontal breadth-first search.
+    Uses vertical downward search (vquery) instead of the default horizontal search.
     Cannot be combined with -reverse.
 
 .PARAMETER reverse
@@ -338,44 +358,47 @@ New-Alias -Name allvol -Value Get-AllVolumes -Scope Global -Force
 
 .PARAMETER pipe
     Accepts piped filesystem objects or paths to filter directly without re-scanning the disk.
-
+    The -filter, -name and -content conditions all apply to piped items.
 
 .PARAMETER recurse
     Enables subdirectory recursion when using -vertical.
 
 .PARAMETER depth
-    Maximum directory depth to traverse. Defaults to 10 in horizontal mode, or 0 in vertical mode.
+    Horizontal mode: number of levels to search, where 1 is the starting folder only. Defaults to 10.
+    Vertical mode with -recurse: number of subfolder levels below the starting folder. Unlimited
+    when omitted or 0. Ignored in vertical mode without -recurse, and in reverse mode.
 
 .PARAMETER content
-    Regular expression pattern matched against file contents (files only; skips directories).
-    When combined with -name, both patterns must match.
+    Regular expression pattern matched against each line of file contents (files only; skips
+    directories). When combined with -name, both patterns must match.
 
 .PARAMETER cache
-    Stores all matched objects in $global:QueryResult for later inspection.
+    (Alias: -c) Stores all matched objects in $global:QueryResult for later use, replacing any
+    earlier results. Queries without -cache leave $global:QueryResult unchanged.
 
 .PARAMETER format
     Formats the output using Format-ChildItem (imports 'nav' via importhks).
 
 .EXAMPLE
     query router
-    Searches breadth-first from the current directory for files or folders matching regex "router".
+    Searches from the current directory for files or folders with "router" in the name.
 
 .EXAMPLE
-    query router /home/hks/prj
-    Searches /home/hks/prj breadth-first for items matching regex "router".
+    query router C:\dev -c
+    Searches C:\dev for items with "router" in the name and caches them in $global:QueryResult.
 
 .EXAMPLE
-    query "\.rs$" -content "Invoke-FastQuery"
-    Searches breadth-first for .rs files that also contain "Invoke-FastQuery".
+    query -name "\.rs$" -content "Invoke-FastQuery"
+    Searches for .rs files that also contain "Invoke-FastQuery".
 
 .EXAMPLE
-    query -reverse "^\.git$"
-    Walks upward through parent folders to find the nearest .git directory.
+    query -reverse -name "^\.git$"
+    Walks upward through parent folders to find .git directories.
 
 .EXAMPLE
-    query -vertical -recurse -filter "*.log" "error|fatal" -cache -format
-    Recursively finds .log files matching "error|fatal", caches them in $global:QueryResult,
-    and formats the output.
+    query "*.log" -vertical -recurse -content "error|fatal" -cache -format
+    Recursively finds .log files containing "error" or "fatal", caches them in
+    $global:QueryResult, and formats the output.
 #>
 function Invoke-Query
 {
@@ -394,6 +417,7 @@ function Invoke-Query
         $pipe,
 
         [Parameter()]
+        [Alias('c')]
         [switch]$cache,
 
         [Parameter(Position = 0)]
@@ -420,6 +444,8 @@ function Invoke-Query
 
     begin
     {
+        $abortQuery = $false
+
         if ($help)
         {
             Get-Help $MyInvocation.MyCommand.Name -Detailed
@@ -429,31 +455,38 @@ function Invoke-Query
         if ($vertical -and $reverse)
         {
             Write-Host "Cannot accept -vertical and -reverse switches together" -ForegroundColor Red
-            $script:abortQuery = $true
+            $abortQuery = $true
             return
         }
-        $script:abortQuery = $false
 
-        $global:QueryResult = $null
         $pipedItems = [System.Collections.Generic.List[object]]::new()
 
-        # Pre-compile regexes once for maximum speed across large file sets
-        $nameRegex    = if ($null -ne $name)
-        { [regex]::new([string]$name, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) 
-        } else
-        { $null 
-        }
-        $contentRegex = if ($null -ne $content)
-        { [regex]::new([string]$content, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) 
-        } else
-        { $null 
+        # Pre-compile regexes once for maximum speed across large file sets.
+        # An invalid pattern must stop the query, otherwise it would match everything.
+        $nameRegex    = $null
+        $contentRegex = $null
+        try
+        {
+            if ($null -ne $name)
+            {
+                $nameRegex = [regex]::new([string]$name, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            }
+            if ($null -ne $content)
+            {
+                $contentRegex = [regex]::new([string]$content, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            }
+        } catch
+        {
+            Write-Host "Invalid regex in -name or -content: $($_.Exception.GetBaseException().Message)" -ForegroundColor Red
+            $abortQuery = $true
+            return
         }
     }
 
     process
     {
-        if ($help -or $script:abortQuery)
-        { return 
+        if ($help -or $abortQuery)
+        { return
         }
 
         if ($PSBoundParameters.ContainsKey('pipe') -and $null -ne $pipe)
@@ -467,106 +500,140 @@ function Invoke-Query
 
     end
     {
-        if ($help -or $script:abortQuery)
-        { return 
+        if ($help -or $abortQuery)
+        { return
         }
 
-        if ($null -eq $path)
+        # An empty pipeline still counts as piped input, so it never triggers a disk scan
+        $usePipe = $MyInvocation.ExpectingInput -or ($pipedItems.Count -gt 0)
+
+        if (-not $usePipe)
         {
-            $path = (Get-Location).ProviderPath
-        } elseif ($path -is [System.IO.FileInfo])
-        {
-            $path = $path.Directory.FullName
-        } elseif ($path -is [System.IO.DirectoryInfo])
-        {
-            $path = $path.FullName
+            if ($null -eq $path)
+            {
+                $path = (Get-Location).ProviderPath
+            } elseif ($path -is [System.IO.FileInfo])
+            {
+                $path = $path.Directory.FullName
+            } elseif ($path -is [System.IO.DirectoryInfo])
+            {
+                $path = $path.FullName
+            } else
+            {
+                # .NET does not follow the PowerShell location, so resolve relative paths here
+                $path = $PSCmdlet.GetUnresolvedProviderPathFromPSPath([string]$path)
+            }
+
+            if ([System.IO.File]::Exists($path))
+            {
+                $path = [System.IO.Path]::GetDirectoryName($path)
+            } elseif (-not [System.IO.Directory]::Exists($path))
+            {
+                Write-Host "Path not found: $path" -ForegroundColor Red
+                return
+            }
         }
 
-        q_debug_function "Invoke-Query" DarkCyan
-        q_debug "Parameters ~|
+        ___start "Invoke-Query"
+        try
+        {
+            ___debug "Parameters ~|
             vertical:$vertical
             reverse:$reverse
-            path:$path 
+            path:$path
             pipedCount:$($pipedItems.Count)
             filter:$filter
             recurse:$recurse
             depth:$depth
             name:$name
-            content:$content" DarkGray
+            content:$content"
 
-        if($filter -notmatch "\*")
-        {
-            q_debug "[Parameter()]filter missing wildcards, appending... result: $filter"
-            $filter = "*$filter*"
-        }
-
-        # 1. Resolve the candidate set (either from pipeline input or directional query engine)
-        $candidates = if ($pipedItems.Count -gt 0)
-        {
-            $pipedItems
-        } elseif ($vertical)
-        {
-            $vParams = @{ Path = $path; Filter = $filter; Recurse = $recurse }
-            if ($null -ne $depth)
-            { $vParams['Depth'] = [int]$depth 
-            }
-            vquery @vParams
-        } elseif ($reverse)
-        {
-            rquery -Path $path -Filter $filter
-        } else
-        {
-            hquery -Path $path -Depth $depth -Filter $filter
-        }
-
-        # 2. Apply regex filtering, deduplication, and caching
-        $seenPaths   = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        $cacheList   = if ($cache)
-        { [System.Collections.Generic.List[object]]::new() 
-        } else
-        { $null 
-        }
-        $hasCriteria = ($null -ne $nameRegex) -or ($null -ne $contentRegex)
-
-        $results = foreach ($entry in $candidates)
-        {
-            if ($null -eq $entry)
-            { continue 
-            }
-
-            # Normalize string paths from pipeline if needed
-            if ($entry -is [string])
+            $filter = [string]$filter
+            if ([string]::IsNullOrWhiteSpace($filter))
             {
-                if (Test-Path -LiteralPath $entry)
-                {
-                    $entry = Get-Item -LiteralPath $entry -Force
-                } else
-                {
-                    continue
+                $filter = '*'
+            } elseif ($filter -notmatch '[*?]')
+            {
+                $filter = "*$filter*"
+                ___debug "filter missing wildcards, appending... result: $filter"
+            }
+
+            # 1. Resolve the candidate set (either from pipeline input or directional query engine)
+            $candidates = if ($usePipe)
+            {
+                $pipedItems
+            } elseif ($vertical)
+            {
+                $vParams = @{ Path = $path; Filter = $filter; Recurse = $recurse }
+                if ($null -ne $depth)
+                { $vParams['Depth'] = [int]$depth
                 }
-            }
-
-            $fullName = $entry.FullName
-            if (-not $seenPaths.Add($fullName))
-            { continue 
-            }
-
-            $matched = $false
-
-            if (-not $hasCriteria)
+                vquery @vParams
+            } elseif ($reverse)
             {
-                $matched = $true
+                rquery -Path $path -Filter $filter
             } else
             {
-                # Check filename regex first (cheap metadata check avoids reading file content when possible)
-                if ($null -ne $nameRegex -and $nameRegex.IsMatch($entry.Name))
-                {
-                    $matched = $true
+                hquery -Path $path -Depth $depth -Filter $filter
+            }
+
+            # Disk searches apply the wildcard during enumeration; piped items need it applied here
+            $pipeFilterRegex = $null
+            if ($usePipe -and $filter -ne '*')
+            {
+                $pipePattern = '^' + [regex]::Escape($filter).Replace('\*', '.*').Replace('\?', '.') + '$'
+                $pipeFilterRegex = [regex]::new($pipePattern, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            }
+
+            # 2. Apply regex filtering, deduplication, and caching
+            $seenPaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            # Assign directly: an empty list returned from an if block unrolls to $null
+            $cacheList = [System.Collections.Generic.List[object]]::new()
+
+            $results = foreach ($entry in $candidates)
+            {
+                if ($null -eq $entry)
+                { continue
                 }
 
-                # Check file content regex only if not already matched and entry is a file
-                if (-not $matched -and $null -ne $contentRegex -and -not $entry.PSIsContainer)
+                # Normalize string paths from pipeline if needed
+                if ($entry -is [string])
                 {
+                    if (Test-Path -LiteralPath $entry)
+                    {
+                        $entry = Get-Item -LiteralPath $entry -Force
+                    } else
+                    {
+                        continue
+                    }
+                }
+
+                $fullName = $entry.FullName
+                if ([string]::IsNullOrEmpty($fullName))
+                { continue
+                }
+                if (-not $seenPaths.Add($fullName))
+                { continue
+                }
+
+                # Every supplied condition must match. Names are checked first because that is
+                # cheap and avoids reading file contents when possible.
+                if ($null -ne $pipeFilterRegex -and -not $pipeFilterRegex.IsMatch($entry.Name))
+                { continue
+                }
+
+                if ($null -ne $nameRegex -and -not $nameRegex.IsMatch($entry.Name))
+                { continue
+                }
+
+                if ($null -ne $contentRegex)
+                {
+                    # Items enumerated through .NET have no PSIsContainer property, so test the type
+                    if ($entry -isnot [System.IO.FileInfo])
+                    { continue
+                    }
+
+                    $contentMatched = $false
                     try
                     {
                         # Stream lines lazily so large files stop reading on the very first matching line
@@ -574,42 +641,52 @@ function Invoke-Query
                         {
                             if ($contentRegex.IsMatch($line))
                             {
-                                $matched = $true
+                                $contentMatched = $true
                                 break
                             }
                         }
                     } catch
                     {
-                        # Ignore locked or binary access errors
+                        # Ignore locked or inaccessible files
+                    }
+
+                    if (-not $contentMatched)
+                    { continue
                     }
                 }
-            }
 
-            if ($matched)
-            {
                 if ($cache)
-                { $cacheList.Add($entry) 
+                { $cacheList.Add($entry)
                 }
                 $entry
             }
-        }
 
-        if ($cache -and $cacheList.Count -gt 0)
-        {
-            $global:QueryResult = $cacheList.ToArray()
-        }
-
-        # 3. Output raw objects or pass to Format-ChildItem
-        if ($format)
-        {
-            if ($null -ne $results)
+            # Only -cache touches the shared result; no matches leaves it $null
+            if ($cache)
             {
-                $null = importhks nav
-                Format-ChildItem $results
+                $global:QueryResult = $null
+                if ($cacheList.Count -gt 0)
+                {
+                    $global:QueryResult = $cacheList.ToArray()
+                }
             }
-        } else
+
+            # 3. Output raw objects or pass to Format-ChildItem
+            if ($format)
+            {
+                if ($null -ne $results)
+                {
+                    $null = importhks nav
+                    Format-ChildItem $results
+                }
+            } else
+            {
+                $results
+            }
+        } finally
         {
-            $results
+            # Close the ___start trace without adding anything to the output
+            $null = ___return $null
         }
     }
 }
@@ -636,8 +713,12 @@ function Invoke-FastQuery
     )
 
     if ([string]::IsNullOrWhiteSpace($Filter))
-    { $Filter = '*' 
+    { $Filter = '*'
     }
+
+    # .NET does not follow the PowerShell location, so resolve relative paths here
+    # for direct calls to hquery, vquery and rquery as well
+    $Path = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)
 
     $enumOptions = [System.IO.EnumerationOptions]@{
         IgnoreInaccessible    = $true
@@ -652,7 +733,7 @@ function Invoke-FastQuery
 
         while ($null -ne $currentDir -and $currentDir.Exists)
         {
-            # Stop/skip if this directory contains a .not file
+            # Skip this directory if it contains a .not file
             if (-not [System.IO.File]::Exists([System.IO.Path]::Combine($currentDir.FullName, '.not')))
             {
                 try
@@ -662,7 +743,7 @@ function Invoke-FastQuery
                         $entry
                     }
                 } catch
-                { 
+                {
                 }
             }
             $currentDir = $currentDir.Parent
@@ -672,7 +753,7 @@ function Invoke-FastQuery
 
     # --- MODE 2: BREADTH-FIRST DOWNWARD TRAVERSAL (Replaces Get-ChildItem in vquery & hquery) ---
     if ($MaxDepth -le 0)
-    { return 
+    { return
     }
 
     $queue = [System.Collections.Generic.Queue[System.Tuple[System.IO.DirectoryInfo, int]]]::new()
@@ -756,12 +837,18 @@ function rquery
         $path = (Get-Location).ProviderPath
     }
 
-    q_debug_function "rquery" DarkCyan
-    q_debug "Parameters ~|
-                path:$path 
+    ___start "rquery"
+    try
+    {
+        ___debug "Parameters ~|
+                path:$path
             filter:$filter"
 
-    Invoke-FastQuery -Path $path -Filter $filter -Direction Upward
+        Invoke-FastQuery -Path $path -Filter $filter -Direction Upward
+    } finally
+    {
+        $null = ___return $null
+    }
 }
 
 <#
@@ -771,8 +858,8 @@ function rquery
 .DESCRIPTION
     Lists files and folders inside the specified directory (or the current working
     directory if none is provided) that match the given wildcard filter. Supports
-    optional recursion up to a specified subfolder depth, includes hidden and
-    system items (-Force), and suppresses permission or path errors.
+    optional recursion, either unlimited or up to a specified subfolder depth, includes
+    hidden and system items, and suppresses permission or path errors.
 
 .PARAMETER path
     The starting directory path for the search. Defaults to the current location.
@@ -781,11 +868,12 @@ function rquery
     A wildcard filter string (* and ? only, not regex) to match item names.
 
 .PARAMETER recurse
-    A switch that enables searching through subdirectories.
+    A switch that enables searching through subdirectories. Without it, only the immediate
+    contents of the starting folder are searched.
 
 .PARAMETER depth
     The maximum number of subdirectory levels to search when -recurse is used.
-    Defaults to 0 (searches only the immediate contents of the starting folder).
+    Defaults to 0, which means unlimited. Ignored without -recurse.
 
 .EXAMPLE
     vquery -filter "*.log" -recurse -depth 2
@@ -813,25 +901,31 @@ function vquery
         $path = (Get-Location).ProviderPath
     }
 
-    q_debug_function "vquery" DarkCyan
-    q_debug "Parameters ~|
-                path:$path 
+    ___start "vquery"
+    try
+    {
+        ___debug "Parameters ~|
+                path:$path
             filter:$filter
             recurse:$recurse
-            depth:$depth" DarkGray
+            depth:$depth"
 
-    $effectiveDepth = if (-not $recurse)
+        $effectiveDepth = if (-not $recurse)
+        {
+            1
+        } elseif ($depth -le 0)
+        {
+            [int]::MaxValue
+        } else
+        {
+            $depth + 1
+        }
+
+        Invoke-FastQuery -Path $path -Filter $filter -Direction BreadthFirst -MaxDepth $effectiveDepth
+    } finally
     {
-        1
-    } elseif ($depth -le 0)
-    {
-        [int]::MaxValue
-    } else
-    {
-        $depth + 1
+        $null = ___return $null
     }
-
-    Invoke-FastQuery -Path $path -Filter $filter -Direction BreadthFirst -MaxDepth $effectiveDepth
 }
 
 <#
@@ -842,7 +936,7 @@ function vquery
     Searches inside a starting path (or the current directory if omitted) by querying one
     directory depth level at a time, starting at depth 0 and stepping down up to ($depth - 1).
     Accepts string paths as well as FileInfo or DirectoryInfo objects (automatically resolving
-    a FileInfo object to its parent directory). Includes hidden/system items (-Force) and
+    a FileInfo object to its parent directory). Includes hidden/system items and
     suppresses access errors.
 
 .PARAMETER path
@@ -878,31 +972,37 @@ function hquery
     }
     $depth = [int]$depth
 
-    q_debug_function "hquery" DarkCyan
-    q_debug "Parameters ~|
-                path:$path 
+    ___start "hquery"
+    try
+    {
+        ___debug "Parameters ~|
+                path:$path
             filter:$filter
-            depth:$depth" DarkGray
+            depth:$depth"
 
-    if ($null -eq $path)
-    {
-        $path = (Get-Location).ProviderPath
-    }
-    if ($path -is [System.IO.FileInfo])
-    {
-        $path = $path.Directory.FullName
-    }
-    if ($path -is [System.IO.DirectoryInfo])
-    {
-        $path = $path.FullName
-    }
-    if ($path -isnot [string])
-    {
-        Write-Host "Argument type $($path.GetType()) is not a valid type" -ForegroundColor Red
-        return
-    }
+        if ($null -eq $path)
+        {
+            $path = (Get-Location).ProviderPath
+        }
+        if ($path -is [System.IO.FileInfo])
+        {
+            $path = $path.Directory.FullName
+        }
+        if ($path -is [System.IO.DirectoryInfo])
+        {
+            $path = $path.FullName
+        }
+        if ($path -isnot [string])
+        {
+            Write-Host "Argument type $($path.GetType()) is not a valid type" -ForegroundColor Red
+            return
+        }
 
-    Invoke-FastQuery -Path $path -Filter $filter -Direction BreadthFirst -MaxDepth $depth
+        Invoke-FastQuery -Path $path -Filter $filter -Direction BreadthFirst -MaxDepth $depth
+    } finally
+    {
+        $null = ___return $null
+    }
 }
 
 function Start-BenchMark
@@ -922,749 +1022,116 @@ function Start-BenchMark
     }
 }
 
-
-function Get-MsiDatabaseVersion
-{
-    param (
-        [string] $fn
-    )
-
-    try
-    {
-        $FullPath = (Resolve-Path $fn).Path
-        $windowsInstaller = New-Object -com WindowsInstaller.Installer
-
-        $database = $windowsInstaller.GetType().InvokeMember(
-            "OpenDatabase", "InvokeMethod", $Null, 
-            $windowsInstaller, @($FullPath, 0)
-        )
-
-        $q = "SELECT Value FROM Property WHERE Property = 'ProductVersion'"
-        $View = $database.GetType().InvokeMember(
-            "OpenView", "InvokeMethod", $Null, $database, ($q)
-        )
-
-        $View.GetType().InvokeMember("Execute", "InvokeMethod", $Null, $View, $Null)
-
-        $record = $View.GetType().InvokeMember(
-            "Fetch", "InvokeMethod", $Null, $View, $Null
-        )
-
-        $productVersion = $record.GetType().InvokeMember(
-            "StringData", "GetProperty", $Null, $record, 1
-        )
-
-        $View.GetType().InvokeMember("Close", "InvokeMethod", $Null, $View, $Null)
-
-        return $productVersion
-
-    } catch
-    {
-        throw "Failed to get MSI file version the error was: {0}." -f $_
-    }
-}
-function q_version
+function Get-PastCommand
 {
     [CmdletBinding()]
     param (
-        [Parameter()]
-        $app
-    )
-    if ($global:prolix)
-    { Write-Host "`n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`nRetrieving $app file version`n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`n" -ForegroundColor DarkRed 
-    }
-    if ($null -eq $app)
-    { 
-        Write-Host NullPointerException, passed argument app $app is null -ForegroundColor Red
-        return  
-    }
-    if ($app -is [string])
-    {
-        try
-        {
-            $app = get-item $app
-        } catch [System.Management.Automation.ItemNotFoundException]
-        {
-            Write-Host NullPointerException, item at $app not found -ForegroundColor Red
-            return
-        }
-    }
-    if ($app -isnot [System.IO.FileInfo])
-    {
-        Write-Host Argument type $($path.GetType()) is not a valid type -ForegroundColor Red
-        return
-    }
-
-    if ($app.name -match "\.exe$")
-    {
-        return $app.VersionInfo.FileVersion
-    } elseif ($app.Name -match "\.msi$")
-    {
-        return Get-MsiDatabaseVersion $app
-    }
-}
-
-function Test-Installed
-{
-    [CmdletBinding()]
-    param (
-        [Parameter()]
-        $app,
-        [Parameter()] [switch]
-        $allDrives,
-        [Parameter()] [switch]
-        $deep,
-        [Parameter()] [switch]
-        $exact,
-        [Parameter()]
-        $filter = "*.exe"
-    )
-    if ($app -is [System.Array])
-    {
-        return Test-InstalledBulk $app -allDrives:$allDrives -deep:$deep -exact:$exact -filter $filter
-    }
-    if ($app -is [System.IO.FileInfo])
-    {
-        $app = $app.name
-    } elseif ($app -is [System.IO.DirectoryInfo])
-    {
-        $app = $app.name
-    }
-    if ($app -isnot [string])
-    {
-        Write-Host Argument type $($filename.GetType()) is not a valid type -ForegroundColor Red
-        return
-    }
-    if ($global:prolix)
-    { Write-Host "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`nChecking if $app is installed`n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~" -ForegroundColor DarkRed 
-    }
-
-    $standardLocations = @(
-        "\Program Files"
-        "\Program Files (x86)"
-        "\Users\$ENV:USERNAME\Appdata\Roaming"
-        "\Users\$ENV:USERNAME\Appdata\Local"
-    )
-
-    if ($allDrives)
-    {
-        $drives = (Get-AllVolumes).volumes.driveLetter | ForEach-Object { return "$($_[0]):" }
-    } else
-    { $drives = @("C:") 
-    }
-
-
-
-    $paths = $ENV:PATH -split ";"
-
-    if ($global:prolix)
-    { Write-Host "-------------------`n  > Querying ENV PATH" -ForegroundColor DarkCyan 
-    }
-    foreach ($p in $paths)
-    {
-        $appName = $app -replace $(q_get_ext $app), ""
-        if ($p -notmatch $appName)
-        { continue 
-        }
-        if ($global:prolix)
-        { Write-Host "`n    < Querying $p >" -ForegroundColor DarkGray 
-        }
-        $res = hquery $p -ErrorAction SilentlyContinue -filter $filter | Where-Object { ($exact -and ($_.name -match "^$appName\.[a-zA-Z]+$") ) -or ( !$exact -and ($_.name -match $appName)) } | Select-Object -First 1
-        if ($null -ne $res)
-        {
-            return $res
-        }
-    }
-
-    $i = 5
-    foreach ($d in $drives)
-    {
-        if ($global:prolix)
-        { Write-Host "-------------------`n  > Querying $d - Shallow Sweeep" -ForegroundColor DarkCyan 
-        }
-        if ($global:prolix)
-        { Write-Host "`n    < Depth $i >" -ForegroundColor DarkGray 
-        }
-        $res = hquery "$d" -depth $i -ErrorAction SilentlyContinue -filter $filter | Where-Object { ($exact -and ($_.name -match "^$app\.[a-zA-Z]+$") ) -or ( !$exact -and ($_.name -match $app)) } | Select-Object -First 1
-        if ($null -ne $res)
-        {
-            return $res
-        }
-    }
-
-    foreach ($d in $drives)
-    {
-        if ($global:prolix)
-        { Write-Host "-------------------`n  > Querying $d - Mid Focused sweep" -ForegroundColor DarkCyan 
-        }
-        foreach ($l in $standardLocations)
-        {
-            if (!(Test-Path "$d$l") )
-            {
-                Write-Host "`n    < $l does not exist in $d >" -ForegroundColor DarkYellow
-                continue
-            }
-            if ($global:prolix)
-            { Write-Host "`n    < Depth $i : Searching $d$l >" -ForegroundColor DarkGray 
-            }
-            $res = hquery "$d$l" -depth $i -ErrorAction SilentlyContinue -filter $filter | Where-Object { ($exact -and ($_.name -match "^$app\.[a-zA-Z]+$") ) -or ( !$exact -and ($_.name -match $app)) } | Select-Object -First 1
-            if ($null -ne $res)
-            {
-                return $res
-            }
-        }
-    }
-
-    if ($deep)
-    {
-        $i = 20
-        foreach ($d in $drives)
-        {
-            if ($global:prolix)
-            { Write-Host "-------------------`n  > Querying $d - Deep Unfocused sweep" -ForegroundColor DarkCyan 
-            }
-            if ($global:prolix)
-            { Write-Host "`n    < Depth $i >" -ForegroundColor DarkGray 
-            }
-            $res = hquery "$d" -depth $i -ErrorAction SilentlyContinue -filter $filter | Where-Object { ($exact -and ($_.name -match "^$app\.[a-zA-Z]+$") ) -or ( !$exact -and ($_.name -match $app)) } | Select-Object -First 1
-            if ($null -ne $res)
-            {
-                return $res
-            }
-        }
-    }
-}
-
-function Test-InstalledBulk
-{
-    [CmdletBinding()]
-    param (
-        [Parameter()]
-        $app,
-        [Parameter()] [switch]
-        $allDrives,
-        [Parameter()] [switch]
-        $deep,
-        [Parameter()] [switch]
-        $exact,
-        [Parameter()]
-        $filter = "*.exe"
-    )
-    if ($app -isnot [System.Array])
-    {
-        Write-Host Argument type $($filename.GetType()) is not a valid type -ForegroundColor Red
-        return
-    }
-    if ($global:prolix)
-    { Write-Host "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~`nChecking if any of: $app is installed`n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~" -ForegroundColor DarkRed 
-    }
-
-    $standardLocations = @(
-        "\Program Files"
-        "\Program Files (x86)"
-        "\Users\$ENV:USERNAME\Appdata\Roaming"
-        "\Users\$ENV:USERNAME\Appdata\Local"
-    )
-
-    if ($allDrives)
-    {
-        $drives = (Get-AllVolumes).volumes.driveLetter | ForEach-Object { return "$($_[0]):" }
-    } else
-    { $drives = @("C:") 
-    }
-
-
-
-    $paths = $ENV:PATH -split ";"
-
-    if ($global:prolix)
-    { Write-Host "-------------------`n  > Querying ENV PATH" -ForegroundColor DarkCyan 
-    }
-    foreach ($p in $paths)
-    {
-        foreach ($a in $app)
-        {
-            $appName = $a -replace $(q_get_ext $a), ""
-            if ($p -notmatch $appName)
-            { continue 
-            }
-            if ($global:prolix)
-            { Write-Host "`n    < Querying $p >" -ForegroundColor DarkGray 
-            }
-            $res = hquery $p -ErrorAction SilentlyContinue -filter $filter | Where-Object { ($exact -and ($_.name -match "^$appName\.[a-zA-Z]+$") ) -or ( !$exact -and ($_.name -match $appName)) } | Select-Object -First 1
-            if ($null -ne $res)
-            {
-                return $res
-            }
-        }
-    }
-
-    $i = 5
-    foreach ($d in $drives)
-    {
-        if ($global:prolix)
-        { Write-Host "-------------------`n  > Querying $d - Shallow Sweeep" -ForegroundColor DarkCyan 
-        }
-        if ($global:prolix)
-        { Write-Host "`n    < Depth $i >" -ForegroundColor DarkGray 
-        }
-        $res = hquery "$d" -depth $i -ErrorAction SilentlyContinue -filter $filter | ForEach-Object {
-            if ($exact)
-            {
-                foreach ($a in $app)
-                {
-                    if ($_.name -match "^$a\.[a-zA-Z]+$")
-                    {
-                        return $_
-                    }
-                }
-            } else
-            {
-                foreach ($a in $app)
-                {
-                    if ($_.name -match $app)
-                    {
-                        return $_
-                    }
-                }
-            } } | Select-Object -First 1
-        if ($null -ne $res)
-        {
-            return $res
-        }
-    }
-
-    foreach ($d in $drives)
-    {
-        if ($global:prolix)
-        { Write-Host "-------------------`n  > Querying $d - Mid Focused sweep" -ForegroundColor DarkCyan 
-        }
-        foreach ($l in $standardLocations)
-        {
-            if (!(Test-Path "$d$l") )
-            {
-                Write-Host "`n    < $l does not exist in $d >" -ForegroundColor DarkYellow
-                continue
-            }
-            if ($global:prolix)
-            { Write-Host "`n    < Depth $i : Searching $d$l >" -ForegroundColor DarkGray 
-            }
-            $res = hquery "$d$l" -depth $i -ErrorAction SilentlyContinue -filter $filter | ForEach-Object {
-                if ($exact)
-                {
-                    foreach ($a in $app)
-                    {
-                        if ($_.name -match "^$a\.[a-zA-Z]+$")
-                        {
-                            return $_
-                        }
-                    }
-                } else
-                {
-                    foreach ($a in $app)
-                    {
-                        if ($_.name -match $app)
-                        {
-                            return $_
-                        }
-                    }
-                } } | Select-Object -First 1
-            if ($null -ne $res)
-            {
-                return $res
-            }
-        }
-    }
-
-    $i = 20
-    if ($deep)
-    {
-        foreach ($d in $drives)
-        {
-            if ($global:prolix)
-            { Write-Host "-------------------`n  > Querying $d - Deep Unfocused sweep" -ForegroundColor DarkCyan 
-            }
-            if ($global:prolix)
-            { Write-Host "`n    < Depth $i >" -ForegroundColor DarkGray 
-            }
-            $res = hquery "$d" -depth $i -ErrorAction SilentlyContinue -filter $filter | ForEach-Object {
-                if ($exact)
-                {
-                    foreach ($a in $app)
-                    {
-                        if ($_.name -match "^$a\.[a-zA-Z]+$")
-                        {
-                            return $_
-                        }
-                    }
-                } else
-                {
-                    foreach ($a in $app)
-                    {
-                        if ($_.name -match $app)
-                        {
-                            return $_
-                        }
-                    }
-                } } | Select-Object -First 1
-            if ($null -ne $res)
-            {
-                return $res
-            }
-        }
-    }
-}
-
-function Get-InstalledVersion
-{
-    [CmdletBinding()]
-    param (
-        [Parameter()]
-        $app,
-        [Parameter()] [switch]
-        $allDrives,
-        [Parameter()] [switch]
-        $deep,
-        [Parameter()] [switch]
-        $exact,
-        [Parameter()]
-        $filter = "*.exe"
-    )
-    
-    $found = Test-Installed $app -allDrives:$allDrives -deep:$deep -exact:$exact -filter $filter
-    if ($null -ne $found)
-    {
-        return q_version $found
-    }
-}
-
-function ValueAtIndex
-{
-    [CmdletBinding()]
-    param (
-        [Parameter()]
-        $indexable,
-        # Index
-        [Parameter()]
-        [int]
-        $i,
-        [Parameter()]
-        [switch]
-        $last,
-        # Index
-        [Parameter()]
-        [int]
-        $offset = 1
-    )
-    if (q_isnot $indexable @([string], [System.Array]))
-    {
-        Write-Host Argument type $($indexable.GetType()) is not a valid type -ForegroundColor Red
-        return
-    }
-    $last = $last -or ($i -ge ($indexable.length))
-    if ($last)
-    {
-        return $indexable[$indexable.length - $offset]
-    } else
-    {
-        return $indexable[$i]
-    }
-}
-New-Alias -Name ati -Value ValueAtIndex -Scope Global -Force
-
-function get-pastcommand
-{
-    [CmdletBinding()]
-    param (
-        [Parameter()]
-        [int]
-        $i = -1,
-        [Parameter()]
-        [switch]
-        $last,
-        [Parameter()]
-        [string]
-        $search,
-        [Parameter()]
+        [int]$i = -1,
+        [switch]$last,
+        [string]$search,
         $depth
     )
+
+    ___start Get-PastCommand
+    ___debug "i:$i last:$last search:$search depth:$depth"
+
     if ($null -ne $depth)
     {
-        if ($depth -match "def")
-        {
-            $global:commandSearchDepth = 100
+        $global:commandSearchDepth = if ("$depth" -match '^def')
+        { 100
+        } else
+        { [Math]::Max(1, [int]$depth)
+        }
+        ___debug "commandSearchDepth:$($global:commandSearchDepth)"
+    } elseif ($null -eq $global:commandSearchDepth)
+    {
+        $global:commandSearchDepth = 100
+    }
+
+    $histPath = $null
+    if (Get-Command Get-PSReadLineOption -ErrorAction SilentlyContinue)
+    {
+        $histPath = (Get-PSReadLineOption).HistorySavePath
+    }
+    if (-not $histPath -or -not (Test-Path -LiteralPath $histPath))
+    {
+        $envHist = [Environment]::GetEnvironmentVariable('HISTFILE')
+        if ($envHist -and (Test-Path -LiteralPath $envHist))
+        { $histPath = $envHist
         } else
         {
-            $global:commandSearchDepth = $depth
+            $homeDir = [Environment]::GetFolderPath('UserProfile')
+            $candidates = @(
+                (Join-Path $homeDir '.bash_history'),
+                (Join-Path $homeDir '.zsh_history')
+            )
+            $histPath = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
         }
     }
-    $commands = Get-Content (Get-PSReadlineOption).HistorySavePath
-    $len = $commands.length
+    ___debug "histPath:$histPath"
+
+    $commands = @()
+    if ($histPath)
+    {
+        $commands = @(Get-Content -LiteralPath $histPath -ErrorAction SilentlyContinue | ForEach-Object {
+                if ($_ -match '^:\s*\d+:\d+;(.*)$')
+                { $Matches[1]
+                } else
+                { $_
+                }
+            })
+    }
+    if (-not $commands.Count -and (Get-Command Get-History -ErrorAction SilentlyContinue))
+    {
+        $commands = @(Get-History | ForEach-Object { $_.CommandLine })
+    }
+
+    $len = $commands.Count
+    ___debug "len:$len"
+    if ($len -eq 0)
+    { return ___return @()
+    }
+
     if ($last)
     {
-        return ati $commands -last -offset 2
-    } elseif ($i -eq -1)
-    {
-        if ($null -eq $global:commandSearchDepth)
-        { $global:commandSearchDepth = 100 
+        $res = if (Get-Command ati -ErrorAction SilentlyContinue)
+        {
+            ati $commands -last -offset 2
+        } else
+        {
+            $idx = [Math]::Max(0, $len - 2)
+            $commands[$idx]
         }
-        #$commands = $command[($len - $global:commandSearchDepth)..($len - 1)]
-        $commands = __truncate $commands -fromStart ($len - $global:commandSearchDepth)
-        return $commands | Select-String $search
+        return ___return $res
+    }
+
+    if ($i -ne -1)
+    {
+        if ($i -lt 0)
+        { $i = $len + $i
+        }
+        if ($i -lt 0 -or $i -ge $len)
+        { return ___return $null
+        }
+        return ___return $commands[$i]
+    }
+
+    $start = [Math]::Max(0, $len - [int]$global:commandSearchDepth)
+    $slice = if (Get-Command __truncate -ErrorAction SilentlyContinue)
+    {
+        @(__truncate $commands -fromStart $start)
     } else
     {
-        return $commands[$i]
+        @($commands[$start..($len - 1)])
     }
-    
+
+    if ($search)
+    {
+        return ___return @($slice | Select-String -SimpleMatch $search)
+    }
+    return ___return $slice
 }
 New-Alias -Name pastcmd -Value get-pastcommand -Scope Global -Force
-
-function q_get_sysinfo
-{
-
-    [CmdletBinding()]
-    param (
-        [Parameter()]
-        [switch]
-        $quick = $false,
-        [Parameter()]
-        [switch]
-        $out
-    )
-
-    $ErrorActionPreference = 'STOP'
-    if ($prolix)
-    { Write-Host "Logging System Information" -ForegroundColor DarkCyan 
-    } 
-  
-    $select = @("OS name", "Version", "Registered Owner", "Original Install Date", "System", "Physical Memory")
-    if ($null -eq $global:systeminfo)
-    { $global:systemInfo = SystemInfo 
-    }
-    $osversion = ([string]($global:systemInfo | Select-String "OS Version")[0])
-    $length = $osversion.length
-    $versionNumber = $osversion.substring(($length - 5), 5)
-    $versionInfo = $versionNumber
-    if ($prolix)
-    { Write-Host "    << Version Build: $VersionInfo >>" -ForegroundColor DarkGray 
-    } 
-
-    $qsysInfo = $global:systemInfo | Select-String $select
-    $qsysInfo = q_parseString $qsysInfo
-    $userInfo = net users
-    $userInfo = q_parseString $userInfo 
-    $selectn = @("DNS Suffix Search List", "IPv4 Address", "Physical Address", "Connection-specific DNS Suffix", "adapter", "Media State", "lmco.com")
-    if ($prolix)
-    { Write-Host "~~~~~~~~~~~~~~~~~~~~~~~~~`n    Getting Network Info >>" -ForegroundColor DarkGray 
-    } 
-    $networkInfo = ipconfig /all 
-    $qnetworkInfo = $networkInfo | Select-String $selectn
-    $qnetworkInfo = q_parseString $qnetworkInfo 
-    if ($prolix)
-    { Write-Host "~~~~~~~~~~~~~~~~~~~~~~~~~`n    Getting CPU Info >>" -ForegroundColor DarkGray 
-    } 
-    $cpuinfo = GET-wmiobject -class Win32_Processor | Select-Object *
-    $qcpuinfo = $cpuinfo | Select-Object MaxClockSpeed, Name, NumberOfCores
-    $qcpuinfo = q_parseString $qcpuinfo 
-    if ($prolix)
-    { Write-Host "~~~~~~~~~~~~~~~~~~~~~~~~~`n    Getting Disk Info >>" -ForegroundColor DarkGray 
-    } 
-    try
-    {
-        $diskInfo = Get-Partition | Where-Object { $_.DriveLetter -match "[a-zA-Z]" } | `
-                Where-Object { $_.DiskID -NotMatch "apricorn" } | `
-                Select-Object DriveLetter, @{n = "Capacity [GB]"; e = { [math]::Round($_.size / 1GB, 3) } }
-        $diskInfo = q_parseString $diskInfo 
-        $sumItems = Get-Partition | Where-Object { $_.DriveLetter -match "[a-zA-Z]" } | `
-                Where-Object { $_.DiskID -NotMatch "apricorn" }
-        [long]$sum = 0
-        if ($PSVersionTable.PSVersion.Major -ge 3)
-        {
-            try
-            {
-                foreach ($item in $sumItems)
-                { [long]$sum += [long]$item.size 
-                }
-            } catch
-            {
-                Write-Host 'q_get_sysinfo ! System does not support automated conversion from int64 to int32' -ForegroundColor Red
-            }
-        }
-    } catch
-    {
-        $diskItems = Get-WmiObject -class win32_diskdrive | Where-Object { $_.Model -NotMatch "apricorn" }
-        $diskInfo = $diskItems | Select-Object DeviceId, Model, @{n = "Capacity [GB]"; e = { [math]::Round($_.size / 1GB, 3) } }
-        $diskInfo = q_parseString $diskInfo 
-        [long]$sum = 0
-        foreach ($item in $diskItems)
-        { 
-            try
-            {
-                $itemSum = $item | Select-Object -expand size
-                [long]$sum += [long]$itemSum 
-            } catch
-            {
-            }
-        }
-    }
-    
-  
-    $quickInfo = "
-            $($qsysInfo)
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            Friendly Version Name :: $($versionInfo)
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            $($userInfo)
-            $($qnetworkInfo)
-            $($qcpuinfo)
-            $($diskInfo)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~    
-            Sum Capacity For All Disks :: $([math]::Round(($sum / 1GB), 3)) GB
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            From global.cfg :: 
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            //TODO
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            System Notes ::
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            //TODO
-
-            "
-
-    if ($quick)
-    {
-        $ErrorActionPreference = 'Continue'
-        return $quickInfo
-    }
-  
-    if ($prolix)
-    { Write-Host "~~~~~~~~~~~~~~~~~~~~~~~~~`n    Getting Detailed Info >>" -ForegroundColor DarkGray 
-    } 
-    $sysInfo = q_parseString $sysInfo 
-    $networkInfo = q_parseString $networkInfo 
-    $cpuinfo = q_parseString $cpuinfo 
-    $userInfo = Get-WmiObject win32_UserAccount -Filter { LocalAccount="True" } | Select-Object *
-    $userInfo = q_parseString $userInfo 
-    $boardinfo = Get-WmiObject win32_baseboard  | Select-Object *
-    $boardinfo = q_parseString $boardinfo 
-    try
-    {
-        $volInfo = Get-Partition | `
-                Where-Object { $_.DiskID -NotMatch "apricorn" } | `
-                Select-Object `
-                DriveLetter, `
-                Type, `
-            @{n = "Capacity [GB]"; e = { [math]::Round($_.size / 1GB, 3) } }, `
-                DiskId
-    } catch
-    {
-        $volInfo = Get-WmiObject -class win32_volume | `
-                Where-Object { $_.Label -notmatch "apricorn" } | `
-                Select-Object `
-                Name, `
-                Label, `
-                FileSystem, `
-            @{n = "Capacity [GB]"; e = { [math]::Round($_.capacity / 1GB, 3) } }, `
-            @{n = "Freespace [GB]"; e = { [math]::Round($_.freespace / 1GB, 3) } }
-    }
-    $ErrorActionPreference = 'Continue'
-    $volInfo = q_parseString $volInfo 0
-    $driveInfo = "`n ~ DISK INFO ~`n"
-    $driveInfo += $diskInfo
-    $driveInfo += "`n ~ VOLUME INFO ~"
-    $driveInfo += $volInfo
-    $peripheralInfo = Get-WMIObject -Class Win32_PnPEntity | Select-Object Name, Status, PNPClass
-    $peripheralInfo = q_parseString $peripheralInfo 
-    
-  
-    $content = 
-    "
-            $(Get-Date)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // QUICK INFO: $($env:ComputerName) //////////////////////////////////////////////////////////////////////
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            $($quickInfo)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // SYSINFO: $($env:ComputerName) //////////////////////////////////////////////////////////////////////
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            $($sysInfo)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // LOCAL USER INFO: $($env:ComputerName) //////////////////////////////////////////////////////////////
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            $($userInfo)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // NETINFO: $($env:ComputerName) //////////////////////////////////////////////////////////////////////
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            $($networkInfo)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // DISK/VOLUME INFO: $($env:ComputerName) /////////////////////////////////////////////////////////////
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            $($driveInfo)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // PROCESSOR INFO: $($env:ComputerName) ///////////////////////////////////////////////////////////////
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            $($cpuinfo)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // MOTHERBOARD INFO: $($env:ComputerName) /////////////////////////////////////////////////////////////
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            $($boardinfo)
-
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-            // PERIPHERAL INFO: $($env:ComputerName) //////////////////////////////////////////////////////////////
-            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-            $($peripheralInfo)
-            "
-
-    if ($out)
-    {
-        $paths = @(
-            "C:\Users\$ENV:USERNAME\.Powershell"
-        )
-
-        $date = (Get-Date).toString('ddMMMyyyy')
-        $logdate = "sysinfo-$date.log"
-
-        foreach ($p in $paths)
-        {
-            $logDir = "$p\$ENV:COMPUTERNAME"
-            $log = new-item "$logDir\$logdate" -ErrorAction SilentlyContinue -force
-            if ($null -eq $log)
-            { $log = get-item  "$logDir\$logdate" 
-            }
-        }
-    }
-
-    $ErrorActionPreference = 'Continue'
-    if (!$prolix)
-    {
-        $global:logsys = $content
-        return
-    }
-  
-    return $content
-}
-New-Alias -Name logsys -Value q_get_sysinfo -Scope Global -Force
 
 function Get-Block ($command)
 {
@@ -1673,7 +1140,7 @@ function Get-Block ($command)
         $ErrorActionPreference = 'Stop'
         $res = (Get-Command $command).ScriptBlock
         if($null -eq $res)
-        { $res = (Get-Command $command).Definition 
+        { $res = (Get-Command $command).Definition
         }
         $ErrorActionPreference = 'Continue'
         return $res
@@ -1690,60 +1157,522 @@ New-Alias -Name gtb -Value Get-Block -Scope Global -Force
 
 function Convert-Units
 {
+    [CmdletBinding()]
     param (
+        [Parameter(Position = 0, Mandatory = $true)]
         [double]$Value,
+        [Parameter(Position = 1, Mandatory = $true)]
         [string]$FromUnit,
-        [string]$ToUnit
+        [Parameter(Position = 2, Mandatory = $true)]
+        [string]$ToUnit,
+        [int]$Round = -1
     )
 
-    switch ("$FromUnit-$ToUnit")
-    {
-        "nm-cm"
-        { return $Value / 10000000 
-        }
-        "cm-nm"
-        { return $Value * 10000000 
-        }
-        "inches-mm"
-        { return $Value * 25.4 
-        }
-        "mm-inches"
-        { return $Value / 25.4 
-        }
-        "kg-lb"
-        { return $Value * 2.20462 
-        }
-        "lb-kg"
-        { return $Value / 2.20462 
-        }
-        "ml-floz"
-        { return $Value * 0.033814 
-        }
-        "floz-ml"
-        { return $Value / 0.033814 
-        }
-        "cm-inches"
-        { return $Value / 2.54 
-        }
-        "inches-cm"
-        { return $Value * 2.54 
-        }
-        "meters-feet"
-        { return $Value * 3.28084 
-        }
-        "feet-meters"
-        { return $Value / 3.28084 
-        }
-        "liters-gallons"
-        { return $Value * 0.264172 
-        }
-        "gallons-liters"
-        { return $Value / 0.264172 
-        }
-        default
+    ___start Convert-Units
+    ___debug "Value:$Value FromUnit:$FromUnit ToUnit:$ToUnit Round:$Round"
+
+    $normalize = {
+        param([string]$u)
+        $k = $u.Trim().ToLowerInvariant() -replace '[\s_-]+', ''
+        switch ($k)
         {
-            Write-Error "Conversion from $FromUnit to $ToUnit is not supported."
-            return $null
+            { $_ -in @('nm', 'nanometer', 'nanometers') }
+            { 'nm'; break
+            }
+            { $_ -in @('um', 'micron', 'micrometer', 'micrometers') }
+            { 'um'; break
+            }
+            { $_ -in @('mm', 'millimeter', 'millimeters') }
+            { 'mm'; break
+            }
+            { $_ -in @('cm', 'centimeter', 'centimeters') }
+            { 'cm'; break
+            }
+            { $_ -in @('m', 'meter', 'meters') }
+            { 'm';  break
+            }
+            { $_ -in @('km', 'kilometer', 'kilometers') }
+            { 'km'; break
+            }
+            { $_ -in @('in', 'inch', 'inches', '"') }
+            { 'in'; break
+            }
+            { $_ -in @('ft', 'foot', 'feet', "'") }
+            { 'ft'; break
+            }
+            { $_ -in @('yd', 'yard', 'yards') }
+            { 'yd'; break
+            }
+            { $_ -in @('mi', 'mile', 'miles') }
+            { 'mi'; break
+            }
+
+            { $_ -in @('mg', 'milligram', 'milligrams') }
+            { 'mg'; break
+            }
+            { $_ -in @('g', 'gram', 'grams') }
+            { 'g';  break
+            }
+            { $_ -in @('kg', 'kilogram', 'kilograms') }
+            { 'kg'; break
+            }
+            { $_ -in @('oz', 'ounce', 'ounces') }
+            { 'oz'; break
+            }
+            { $_ -in @('lb', 'lbs', 'pound', 'pounds') }
+            { 'lb'; break
+            }
+            { $_ -in @('st', 'stone', 'stones') }
+            { 'st'; break
+            }
+
+            { $_ -in @('ml', 'milliliter', 'milliliters') }
+            { 'ml';   break
+            }
+            { $_ -in @('l', 'liter', 'liters', 'litre', 'litres') }
+            { 'l';    break
+            }
+            { $_ -in @('floz', 'fluidounce', 'fluidounces') }
+            { 'floz'; break
+            }
+            { $_ -in @('cup', 'cups') }
+            { 'cup';  break
+            }
+            { $_ -in @('pt', 'pint', 'pints') }
+            { 'pt';   break
+            }
+            { $_ -in @('qt', 'quart', 'quarts') }
+            { 'qt';   break
+            }
+            { $_ -in @('gal', 'gallon', 'gallons') }
+            { 'gal';  break
+            }
+
+            { $_ -in @('c', 'celsius', 'degc') }
+            { 'c'; break
+            }
+            { $_ -in @('f', 'fahrenheit', 'degf') }
+            { 'f'; break
+            }
+            { $_ -in @('k', 'kelvin') }
+            { 'k'; break
+            }
+
+            default
+            { $k
+            }
         }
     }
+
+    $from = & $normalize $FromUnit
+    $to   = & $normalize $ToUnit
+    ___debug "norm:$from -> $to"
+
+    $finish = {
+        param([double]$v)
+        if ($Round -ge 0)
+        { return [Math]::Round($v, $Round)
+        }
+        return $v
+    }
+
+    if ($from -eq $to)
+    {
+        return ___return (& $finish $Value)
+    }
+
+    # Temperature (affine; requires explicit handling)
+    $temps = @('c', 'f', 'k')
+    if (($from -in $temps) -or ($to -in $temps))
+    {
+        if (-not (($from -in $temps) -and ($to -in $temps)))
+        {
+            Write-Error "Convert-Units: cannot convert temperature ($from) to ($to)."
+            return ___return $null
+        }
+        $c = switch ($from)
+        {
+            'c'
+            { $Value
+            }
+            'f'
+            { ($Value - 32.0) * 5.0 / 9.0
+            }
+            'k'
+            { $Value - 273.15
+            }
+        }
+        $out = switch ($to)
+        {
+            'c'
+            { $c
+            }
+            'f'
+            { ($c * 9.0 / 5.0) + 32.0
+            }
+            'k'
+            { $c + 273.15
+            }
+        }
+        return ___return (& $finish $out)
+    }
+
+    # Ratio tables (factor to base SI-ish unit per domain)
+    $domains = @{
+        length = @{
+            base  = 'm'
+            units = @{
+                nm = 1e-9; um = 1e-6; mm = 1e-3; cm = 1e-2; m = 1.0; km = 1e3
+                in = 0.0254; ft = 0.3048; yd = 0.9144; mi = 1609.344
+            }
+        }
+        mass = @{
+            base  = 'kg'
+            units = @{
+                mg = 1e-6; g = 1e-3; kg = 1.0
+                oz = 0.028349523125; lb = 0.45359237; st = 6.35029318
+            }
+        }
+        volume = @{
+            base  = 'l'
+            units = @{
+                ml = 1e-3; l = 1.0
+                floz = 0.0295735295625; cup = 0.2365882365
+                pt = 0.473176473; qt = 0.946352946; gal = 3.785411784
+            }
+        }
+    }
+
+    foreach ($dom in $domains.Values)
+    {
+        if ($dom.units.ContainsKey($from) -and $dom.units.ContainsKey($to))
+        {
+            $baseVal = $Value * $dom.units[$from]
+            $out     = $baseVal / $dom.units[$to]
+            ___debug "domain-convert:$baseVal -> $out"
+            return ___return (& $finish $out)
+        }
+    }
+
+    Write-Error "Conversion from $FromUnit to $ToUnit is not supported."
+    return ___return $null
 }
+
+<#
+.SYNOPSIS
+    Prints a directory tree that follows the same rules as Invoke-Query.
+
+.DESCRIPTION
+    Uses Invoke-Query to find items, then draws them as a tree with the full root path on
+    the first line. Folders holding a '.not' file are listed but not opened. When -filter,
+    -name or -content is used, only matching items and their parent folders are shown.
+
+    Output is plain text on the pipeline, so it can be copied or saved.
+
+.PARAMETER path
+    (Position 0) The starting directory. A file uses its parent folder. Defaults to the
+    current location.
+
+.PARAMETER filter
+    (Position 1) Wildcard filter, same as Invoke-Query. "router" becomes "*router*".
+
+.PARAMETER depth
+    Number of levels to show, where 1 is the starting folder only. Defaults to 10.
+
+.PARAMETER name
+    Regular expression matched against file and directory names.
+
+.PARAMETER content
+    Regular expression matched against each line of file contents.
+
+.PARAMETER tags
+    Adds size, last modified date and attributes to each item. Directory counts and sizes
+    cover only the items listed in the tree.
+
+.EXAMPLE
+    itree C:\dev\project -tags | Set-Clipboard
+    Copies a tagged project tree to the clipboard.
+
+.EXAMPLE
+    itree -filter "*.psm1" -depth 4
+    Shows .psm1 files up to 4 levels deep, with their parent folders.
+#>
+function Invoke-Tree
+{
+    [CmdletBinding()]
+    param (
+        [Parameter(Position = 0)]
+        $path,
+
+        [Parameter(Position = 1)]
+        [string]$filter,
+
+        [Parameter()]
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$depth = 10,
+
+        [Parameter()]
+        [string]$name,
+
+        [Parameter()]
+        [string]$content,
+
+        [Parameter()]
+        [switch]$tags
+    )
+
+    ___start "Invoke-Tree"
+    try
+    {
+        ___debug "Parameters ~|
+            path:$path
+            filter:$filter
+            depth:$depth
+            name:$name
+            content:$content
+            tags:$tags"
+
+        # 1. Resolve the root folder
+        if ($null -eq $path)
+        {
+            $root = (Get-Location).ProviderPath
+        } elseif ($path -is [System.IO.FileSystemInfo])
+        {
+            $root = $path.FullName
+        } else
+        {
+            $root = $PSCmdlet.GetUnresolvedProviderPathFromPSPath([string]$path)
+        }
+
+        $root = [System.IO.Path]::GetFullPath($root)
+        if ([System.IO.File]::Exists($root))
+        {
+            $root = [System.IO.Path]::GetDirectoryName($root)
+        }
+        $root = [System.IO.Path]::TrimEndingDirectorySeparator($root)
+        ___debug "root:$root"
+
+        if (-not [System.IO.Directory]::Exists($root))
+        {
+            Write-Host "Path not found: $root" -ForegroundColor Red
+            return
+        }
+        if ([System.IO.File]::Exists([System.IO.Path]::Combine($root, '.not')))
+        {
+            Write-Host "Skipped, folder contains a .not file: $root" -ForegroundColor Yellow
+            return
+        }
+
+        # 2. Let Invoke-Query apply its own search rules
+        $queryParams = @{ path = $root; depth = $depth }
+        foreach ($key in 'filter', 'name', 'content')
+        {
+            if (-not [string]::IsNullOrEmpty($PSBoundParameters[$key]))
+            {
+                $queryParams[$key] = $PSBoundParameters[$key]
+            }
+        }
+        $found = @(Invoke-Query @queryParams)
+        ___debug "found:$($found.Count)"
+
+        # 3. Group items by parent folder, adding any parents the filters left out
+        $comparer  = [System.StringComparer]::OrdinalIgnoreCase
+        $children  = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.List[object]]]::new($comparer)
+        $known     = [System.Collections.Generic.HashSet[string]]::new($comparer)
+        $dirCount  = 0
+        $fileCount = 0
+
+        foreach ($entry in $found)
+        {
+            $node = $entry
+            while ($null -ne $node -and $node.FullName -ne $root -and $known.Add($node.FullName))
+            {
+                $parent = [System.IO.Path]::GetDirectoryName($node.FullName)
+                if ([string]::IsNullOrEmpty($parent))
+                { break
+                }
+                if (-not $children.ContainsKey($parent))
+                {
+                    $children[$parent] = [System.Collections.Generic.List[object]]::new()
+                }
+                $children[$parent].Add($node)
+
+                if ($node -is [System.IO.DirectoryInfo])
+                { $dirCount++
+                } else
+                { $fileCount++
+                }
+                $node = [System.IO.DirectoryInfo]::new($parent)
+            }
+        }
+        ___debug "nodes:$($known.Count) dirs:$dirCount files:$fileCount"
+
+        # 4. Add up directory totals, only needed for tags
+        $stats = [System.Collections.Generic.Dictionary[string, object]]::new($comparer)
+        if ($tags)
+        {
+            foreach ($list in $children.Values)
+            {
+                foreach ($node in $list)
+                {
+                    $isDir    = $node -is [System.IO.DirectoryInfo]
+                    $ancestor = [System.IO.Path]::GetDirectoryName($node.FullName)
+                    while (-not [string]::IsNullOrEmpty($ancestor))
+                    {
+                        if (-not $stats.ContainsKey($ancestor))
+                        {
+                            $stats[$ancestor] = [PSCustomObject]@{ Dirs = 0; Files = 0; Bytes = [int64]0 }
+                        }
+                        if ($isDir)
+                        {
+                            $stats[$ancestor].Dirs++
+                        } else
+                        {
+                            $stats[$ancestor].Files++
+                            $stats[$ancestor].Bytes += $node.Length
+                        }
+                        if ($ancestor -eq $root)
+                        { break
+                        }
+                        $ancestor = [System.IO.Path]::GetDirectoryName($ancestor)
+                    }
+                }
+            }
+            ___debug "stats:totals for $($stats.Count) directories"
+        }
+
+        # Explains why a folder's contents are missing, so it is not mistaken for empty
+        $getNote = {
+            param($item, [int]$level)
+
+            if ($item -isnot [System.IO.DirectoryInfo])
+            { return ''
+            }
+            if ([System.IO.File]::Exists([System.IO.Path]::Combine($item.FullName, '.not')))
+            { return 'skipped: .not'
+            }
+            if ($level -ge $depth)
+            {
+                try
+                {
+                    foreach ($child in [System.IO.Directory]::EnumerateFileSystemEntries($item.FullName))
+                    { return 'not expanded: depth limit'
+                    }
+                } catch
+                { return 'not accessible'
+                }
+            }
+            return ''
+        }
+
+        $getTag = {
+            param($item, [string]$note)
+
+            $parts = [System.Collections.Generic.List[string]]::new()
+            if ($note)
+            { $parts.Add($note)
+            }
+
+            if ($tags)
+            {
+                if ($item -is [System.IO.DirectoryInfo])
+                {
+                    # Totals would be misleading for a folder that was not opened
+                    if (-not $note)
+                    {
+                        $total = if ($stats.ContainsKey($item.FullName))
+                        { $stats[$item.FullName]
+                        } else
+                        { [PSCustomObject]@{ Dirs = 0; Files = 0; Bytes = [int64]0 }
+                        }
+                        $parts.Add("$($total.Dirs) dirs, $($total.Files) files")
+                        $parts.Add((ConvertTo-BytesString $total.Bytes))
+                    }
+                } else
+                {
+                    $parts.Add((ConvertTo-BytesString $item.Length))
+                }
+
+                $parts.Add($item.LastWriteTime.ToString('yyyy-MM-dd HH:mm'))
+
+                foreach ($flag in 'Hidden', 'System', 'ReadOnly')
+                {
+                    if ($item.Attributes.HasFlag([System.IO.FileAttributes]$flag))
+                    { $parts.Add($flag.ToLowerInvariant())
+                    }
+                }
+            }
+
+            if ($parts.Count -eq 0)
+            { return ''
+            }
+            return "  [$($parts -join ' | ')]"
+        }
+
+        # 5. Draw the tree, directories first
+        $lines = [System.Collections.Generic.List[string]]::new()
+
+        $render = {
+            param([string]$folder, [string]$prefix, [int]$level)
+
+            if (-not $children.ContainsKey($folder))
+            { return
+            }
+
+            $items = @($children[$folder] | Sort-Object { $_ -is [System.IO.FileInfo] }, Name)
+            for ($i = 0; $i -lt $items.Count; $i++)
+            {
+                $item   = $items[$i]
+                $isLast = $i -eq ($items.Count - 1)
+                $isDir  = $item -is [System.IO.DirectoryInfo]
+                $branch = if ($isLast)
+                { '└── '
+                } else
+                { '├── '
+                }
+                $suffix = if ($isDir)
+                { [string][System.IO.Path]::DirectorySeparatorChar
+                } else
+                { ''
+                }
+
+                $note = & $getNote $item $level
+                $tag  = & $getTag $item $note
+                $lines.Add("$prefix$branch$($item.Name)$suffix$tag")
+
+                if ($isDir)
+                {
+                    $nextPrefix = if ($isLast)
+                    { "$prefix    "
+                    } else
+                    { "$prefix│   "
+                    }
+                    & $render $item.FullName $nextPrefix ($level + 1)
+                }
+            }
+        }
+
+        $rootTag = & $getTag ([System.IO.DirectoryInfo]::new($root)) ''
+        $lines.Add("$root$rootTag")
+        & $render $root '' 1
+
+        # The summary records the limits used, so a partial tree is not read as complete
+        $limits = @("depth: $depth")
+        foreach ($key in 'filter', 'name', 'content')
+        {
+            if ($queryParams.ContainsKey($key))
+            { $limits += "${key}: $($queryParams[$key])"
+            }
+        }
+        $lines.Add('')
+        $lines.Add("$dirCount directories, $fileCount files ($($limits -join ', '))")
+        ___debug "lines:$($lines.Count)"
+
+        $lines
+    } finally
+    {
+        # Close the ___start trace without adding anything to the output
+        $null = ___return $null
+    }
+}
+New-Alias -Name itree -Value Invoke-Tree -Scope Global -Force
