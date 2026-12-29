@@ -414,7 +414,7 @@ function Start-Project ([string]$name)
 
     if (-not $subName -and $global:project['LastFile'] -and (__choice "Open last file [$($global:project['LastFile'])]"))
     {
-        & $global:editor $global:project['LastFile']
+        Start-Edit $global:project['LastFile']
     }
 
     $prjpth = ([string]$global:project['Path']) -replace '\\', '/'
@@ -775,6 +775,12 @@ function Start-Edit
     ___start Start-Edit
     ___debug "item:$item find:$find content:$content quick:$quick last:$last"
 
+    if($item -is [System.Array])
+    {
+        $i = __choose_item $item -prop $null
+        return ___return $(Start-Edit $item[$i])
+    }
+
     $pop = $false
     try
     {
@@ -795,6 +801,10 @@ function Start-Edit
             {
                 Write-Host "No previous file recorded." -ForegroundColor Yellow
                 return
+            }
+            if($lastTarget -isnot [string])
+            {
+                return ___return @("invalid input", $lastTarget)
             }
             return ___return (Start-Edit -item $lastTarget)
         }
@@ -864,7 +874,7 @@ function Start-Edit
         } else
         { $null 
         }
-        $files = @(Get-NvimFiles $projectPath)
+        $files = Get-NvimFiles $projectPath
         if ($files.Count -gt 0)
         {
             $last_ = $files[0]
