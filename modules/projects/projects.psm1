@@ -159,7 +159,7 @@ function Get-Project ($get = "all")
 }
 New-Alias -name gprj -value Get-Project -Scope Global -Force
 
-function Set-TabColor
+function Set-TabColor  
 {
     param(
         [Parameter(Position = 0)]
@@ -244,10 +244,9 @@ function Set-TabColor
         {
             $Name = $Keys[$i]
             $Rgb = Convert-HexToRgb $Palette[$Name]
-            $Items.Add(@{
-                    Plain = "[{0,2}] ■ {1}" -f $i, $Name
-                    Ansi  = "[{0,2}] `e[38;2;$($Rgb.R);$($Rgb.G);$($Rgb.B)m■ {1}`e[0m" -f $i, $Name
-                })
+            $Plain = "[{0,2}] ■ {1}" -f $i, $Name
+            $Ansi = "[{0,2}] `e[38;2;$($Rgb.R);$($Rgb.G);$($Rgb.B)m■ {1}`e[0m" -f $i, $Name
+            $Items.Add(@{ Plain = $Plain; Ansi = $Ansi })
         }
         $Items.Add(@{ Plain = "[{0,2}] 🎲 Random" -f $RandomIndex; Ansi = "[{0,2}] `e[35m🎲 Random`e[0m" -f $RandomIndex })
         $Items.Add(@{ Plain = "[{0,2}] ↺  Default (Reset)" -f $DefaultIndex; Ansi = "[{0,2}] `e[90m↺  Default (Reset)`e[0m" -f $DefaultIndex })
@@ -316,7 +315,7 @@ function Set-TabColor
         $Host.UI.RawUI.WindowTitle = $Title
     }
     ___end
-}
+} 
 New-Alias -Name stc -Value Set-TabColor -Scope Global -Force -ErrorAction SilentlyContinue
 
 function Start-Project ([string]$name)
