@@ -202,7 +202,7 @@ function __choose_item ($items, $property = "name", [switch]$substringLeft)
         $return = 0
     }
     ___end
-    return $return
+    return [int]$return
 }
 
 function __stringify_regex ($regex)
