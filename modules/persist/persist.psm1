@@ -2679,3 +2679,6 @@ Atypic, your friendly hipster coder master.
 }
 New-Alias -Name persist -Value Invoke-Persist -Scope Global -Force
 New-Alias -Name Get-PersistentVariable -Value Invoke-Persist -Scope Global -Force
+
+
+. "$PSScriptRoot/persist_2.ps1"

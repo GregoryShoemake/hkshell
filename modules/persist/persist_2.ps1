@@ -1,0 +1,197 @@
+$script:PersistHost = '127.0.0.1'
+$script:PersistPort = 47119
+
+$script:PersistHost = '127.0.0.1'
+$script:PersistPort = 47119
+
+<#
+.SYNOPSIS
+Sends one raw command to the persist daemon and returns the reply line.
+.PARAMETER Command
+Command line, e.g. "PING" or "GET key".
+.EXAMPLE
+Invoke-PersistRaw "PING"
+#>
+function Invoke-PersistRaw
+{
+    [CmdletBinding(DefaultParameterSetName='Run')]
+    param(
+        [Parameter(Mandatory, Position=0, ParameterSetName='Run')][string]$Command,
+        [Parameter(Mandatory, ParameterSetName='Help')][switch]$Help
+    )
+    ___start Invoke-PersistRaw
+    if ($Help)
+    { return ___return (Get-Help Invoke-PersistRaw -Full) 
+    }
+    ___debug "Command:$Command"
+
+    $client = [System.Net.Sockets.TcpClient]::new()
+    try
+    {
+        $client.ReceiveTimeout = 500
+        $client.SendTimeout = 500
+        $client.Connect($script:PersistHost, $script:PersistPort)
+        $stream = $client.GetStream()
+        $writer = [System.IO.StreamWriter]::new($stream)
+        $reader = [System.IO.StreamReader]::new($stream)
+        $writer.AutoFlush = $true
+        $writer.WriteLine($Command)
+        return ___return $reader.ReadLine()
+    } finally
+    {
+        $client.Dispose()
+    }
+}
+
+<#
+.SYNOPSIS
+Saves each hashtable entry as a persisted key/value.
+.PARAMETER Data
+Keys and values to store.
+.EXAMPLE
+Set-Persist @{ theme = 'dark' }
+#>
+function Set-Persist
+{
+    [CmdletBinding(DefaultParameterSetName='Run')]
+    param(
+        [Parameter(Mandatory, Position=0, ParameterSetName='Run')][hashtable]$Data,
+        [Parameter(Mandatory, ParameterSetName='Help')][switch]$Help
+    )
+    ___start Set-Persist
+    if ($Help)
+    { return ___return (Get-Help Set-Persist -Full) 
+    }
+
+    $json = $Data | ConvertTo-Json -Compress -Depth 10
+    ___debug "Data:$json"
+    return ___return ((Invoke-PersistRaw "SET $json") | ConvertFrom-Json)
+}
+
+<#
+.SYNOPSIS
+Reads a persisted value, or $null if missing.
+.PARAMETER Key
+Key to read.
+.PARAMETER Meta
+Include metadata (read/update counts, origin, sync state).
+.EXAMPLE
+Get-Persist theme -Meta
+#>
+function Get-Persist
+{
+    [CmdletBinding(DefaultParameterSetName='Run')]
+    param(
+        [Parameter(Mandatory, Position=0, ParameterSetName='Run')][string]$Key,
+        [Parameter(ParameterSetName='Run')][switch]$Meta,
+        [Parameter(Mandatory, ParameterSetName='Help')][switch]$Help
+    )
+    ___start Get-Persist
+    if ($Help)
+    { return ___return (Get-Help Get-Persist -Full) 
+    }
+    ___debug "Key:$Key Meta:$Meta"
+
+    $verb = if ($Meta)
+    { 'META' 
+    } else
+    { 'GET' 
+    }
+    $raw = Invoke-PersistRaw "$verb $Key"
+    if ([string]::IsNullOrWhiteSpace($raw) -or $raw -eq 'null')
+    { return ___return $null 
+    }
+    return ___return ($raw | ConvertFrom-Json)
+}
+
+<#
+.SYNOPSIS
+Deletes a persisted key.
+.PARAMETER Key
+Key to delete.
+.EXAMPLE
+Remove-Persist theme
+#>
+function Remove-Persist
+{
+    [CmdletBinding(DefaultParameterSetName='Run')]
+    param(
+        [Parameter(Mandatory, Position=0, ParameterSetName='Run')][string]$Key,
+        [Parameter(Mandatory, ParameterSetName='Help')][switch]$Help
+    )
+    ___start Remove-Persist
+    if ($Help)
+    { return ___return (Get-Help Remove-Persist -Full) 
+    }
+    ___debug "Key:$Key"
+
+    return ___return ((Invoke-PersistRaw "DEL $Key") | ConvertFrom-Json)
+}
+
+<#
+.SYNOPSIS
+Forces an immediate sync with the peer.
+.EXAMPLE
+Sync-PersistNow
+#>
+function Sync-PersistNow
+{
+    [CmdletBinding()]
+    param([switch]$Help)
+    ___start Sync-PersistNow
+    if ($Help)
+    { return ___return (Get-Help Sync-PersistNow -Full) 
+    }
+
+    return ___return ((Invoke-PersistRaw 'SYNC_NOW') | ConvertFrom-Json)
+}
+
+<#
+.SYNOPSIS
+Shows the persist cheat sheet and TCP API reference (alias: pshlp).
+.EXAMPLE
+pshlp
+#>
+function Show-PersistHelp
+{
+    [CmdletBinding()]
+    param([switch]$Help)
+    ___start Show-PersistHelp
+    if ($Help)
+    { return ___return (Get-Help Show-PersistHelp -Full) 
+    }
+
+    $sheet = [ordered]@{
+        'Set-Persist @{ key = "value" }' = 'Save one or more values'
+        'Get-Persist <key>'              = 'Read a value'
+        'Get-Persist <key> -Meta'        = 'Read a value with metadata'
+        'Remove-Persist <key>'           = 'Delete a key'
+        'Sync-PersistNow'                = 'Sync with the peer now'
+        'Invoke-PersistRaw "PING"'       = 'Check daemon and peer status'
+        '<function> -Help'               = 'Full help for a function'
+    }
+
+    Write-Host "`nHKShell Persist" -ForegroundColor Cyan
+    foreach ($item in $sheet.GetEnumerator())
+    {
+        Write-Host ("  {0,-34}" -f $item.Key) -ForegroundColor Yellow -NoNewline
+        Write-Host $item.Value
+    }
+
+    Write-Host "`nAPI Reference (TCP $script:PersistPort, newline-delimited)" -ForegroundColor Cyan
+    Write-Host @'
+  PING                  -> {"ok":true,"node":"arch","peer_reachable":true,"pending":0}
+  SET <json_object>     -> Merges keys, increments times_updated, marks sync_state
+                           "pending", queues PendingOp, attempts immediate sync
+  GET <key>             -> Raw JSON value or null; increments times_read in memory,
+                           flushes periodically
+  META <key>            -> times_updated, times_read, updated_at_ms, origin,
+                           sync_state, value
+  DEL <key>             -> Tombstones key for replication
+  SYNC_NOW              -> Forces handshake and pending-queue flush
+  HELLO <node_id> <seq> -> Internal peer handshake
+  SYNC_OP <json>        -> Internal replication frame
+'@
+    return ___return
+}
+Set-Alias -Name pshlp -Value Show-PersistHelp
