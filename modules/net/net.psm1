@@ -45,8 +45,12 @@ function n_debug_return
     return
 }
 
+<<<<<<< Updated upstream
 function Test-Ping ($target="google.com", $wait = 1000, [switch]$not)
 {
+=======
+function Test-Ping ($target="google.com", $wait = 1000, [switch]$not) {
+>>>>>>> Stashed changes
 
     return [boolean]((ping -n 1 -w $wait $target) -match "Received = 1") -xor $not
 }

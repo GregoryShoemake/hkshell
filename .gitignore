@@ -1,5 +1,7 @@
 *.cfg
 *.conf
 /project.ps1
+C:/Users/grego/.hks/hkshell/modules/persist/.zig-cache
+/modules/persist/.zig-cache
 modules/persist/.zig-cache
 
