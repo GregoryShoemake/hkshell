@@ -1,3 +1,5 @@
 *.cfg
 *.conf
 /project.ps1
+modules/persist/.zig-cache
+
