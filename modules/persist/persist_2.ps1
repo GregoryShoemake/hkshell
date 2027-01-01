@@ -4,6 +4,98 @@ $script:PersistPort = 47119
 $script:PersistHost = '127.0.0.1'
 $script:PersistPort = 47119
 
+$script:PersistKeyPath = "$HOME/.hkshell/persist/secret.key"
+
+<#
+.SYNOPSIS
+Creates the local encryption key. Run on ONE device, then copy the file.
+#>
+function New-PersistKey
+{
+    [CmdletBinding()]
+    param([switch]$Help)
+    ___start New-PersistKey
+    if ($Help)
+    { return ___return (Get-Help New-PersistKey -Full) 
+    }
+
+    if (Test-Path $script:PersistKeyPath)
+    { Write-Warning 'Key already exists'; return ___return 
+    }
+    New-Item -ItemType Directory (Split-Path $script:PersistKeyPath) -Force | Out-Null
+    $key = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+    [IO.File]::WriteAllText($script:PersistKeyPath, [Convert]::ToBase64String($key))
+    if ($IsLinux)
+    { chmod 600 $script:PersistKeyPath 
+    }
+    return ___return
+}
+
+<#
+.SYNOPSIS
+Encrypts one value, bound to its key name.
+#>
+function Protect-PersistValue
+{
+    [CmdletBinding()]
+    param([string]$Name, $Value, [switch]$Help)
+    ___start Protect-PersistValue
+    if ($Help)
+    { return ___return (Get-Help Protect-PersistValue -Full) 
+    }
+
+    $key = [Convert]::FromBase64String((Get-Content $script:PersistKeyPath -Raw -ErrorAction Stop))
+    $plain = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $Value -Compress -Depth 10))
+    $nonce = [Security.Cryptography.RandomNumberGenerator]::GetBytes(12)
+    $cipher = [byte[]]::new($plain.Length)
+    $tag = [byte[]]::new(16)
+    $aes = [Security.Cryptography.AesGcm]::new($key, 16)
+    try
+    { $aes.Encrypt($nonce, $plain, $cipher, $tag, [Text.Encoding]::UTF8.GetBytes($Name)) 
+    } finally
+    { $aes.Dispose() 
+    }
+
+    return ___return @{
+        persist_enc = 'A256GCM'
+        n = [Convert]::ToBase64String($nonce)
+        t = [Convert]::ToBase64String($tag)
+        c = [Convert]::ToBase64String($cipher)
+    }
+}
+
+<#
+.SYNOPSIS
+Decrypts an encrypted value; passes others through.
+#>
+function Unprotect-PersistValue
+{
+    [CmdletBinding()]
+    param([string]$Name, $Value, [switch]$Help)
+    ___start Unprotect-PersistValue
+    if ($Help)
+    { return ___return (Get-Help Unprotect-PersistValue -Full) 
+    }
+    if ($Value.persist_enc -ne 'A256GCM')
+    { return ___return $Value 
+    }
+
+    $key = [Convert]::FromBase64String((Get-Content $script:PersistKeyPath -Raw -ErrorAction Stop))
+    $cipher = [Convert]::FromBase64String($Value.c)
+    $plain = [byte[]]::new($cipher.Length)
+    $aes = [Security.Cryptography.AesGcm]::new($key, 16)
+    try
+    {
+        $aes.Decrypt([Convert]::FromBase64String($Value.n), $cipher,
+            [Convert]::FromBase64String($Value.t), $plain, [Text.Encoding]::UTF8.GetBytes($Name))
+    } finally
+    { $aes.Dispose() 
+    }
+
+    return ___return ([Text.Encoding]::UTF8.GetString($plain) | ConvertFrom-Json -NoEnumerate)
+}
+
+
 <#
 .SYNOPSIS
 Sends one raw command to the persist daemon and returns the reply line.
@@ -62,11 +154,21 @@ function Set-Persist
     [CmdletBinding(DefaultParameterSetName='Run')]
     param(
         [Parameter(Mandatory, Position=0, ParameterSetName='Run')][hashtable]$Data,
+        [Parameter(ParameterSetName='Run')][switch]$Encrypt,
         [Parameter(Mandatory, ParameterSetName='Help')][switch]$Help
     )
     ___start Set-Persist
     if ($Help)
     { return ___return (Get-Help Set-Persist -Full) 
+    }
+
+    if ($Encrypt)
+    {
+        $sealed = @{}
+        foreach ($k in $Data.Keys)
+        { $sealed[$k] = Protect-PersistValue $k $Data[$k] 
+        }
+        $Data = $sealed
     }
 
     $json = $Data | ConvertTo-Json -Compress -Depth 10
@@ -106,7 +208,7 @@ function Get-PersistAll
         ForEach-Object {
             [pscustomobject]@{
                 Key   = $_.Name
-                Value = $_.Value.value
+                Value = Unprotect-PersistValue $_.Name $_.Value.value
                 State = $_.Value.sync_state
             }
         }
@@ -151,7 +253,13 @@ function Get-Persist
     if ([string]::IsNullOrWhiteSpace($raw) -or $raw -eq 'null')
     { return ___return $null 
     }
-    return ___return ($raw | ConvertFrom-Json)
+    $result = $raw | ConvertFrom-Json
+    if ($Meta)
+    { $result.value = Unprotect-PersistValue $Key $result.value 
+    } else
+    { $result = Unprotect-PersistValue $Key $result 
+    }
+    return ___return $result
 }
 New-Alias -Name psget -Value Get-Persist -Scope Global -Force -ErrorAction SilentlyContinue
 
