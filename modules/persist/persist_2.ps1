@@ -247,3 +247,48 @@ function Show-PersistHelp
     return ___return
 }
 Set-Alias -Name pshlp -Value Show-PersistHelp
+
+<#
+.SYNOPSIS
+Compares the local and Arch copies of the persist Zig source.
+.EXAMPLE
+Test-PersistSource -File src/main.zig
+#>
+function Test-PersistSource
+{
+    [CmdletBinding()]
+    param(
+        [string]$File = 'src/persist.zig',
+        [string]$Remote = 'hks@192.168.1.41',
+        [switch]$Help
+    )
+    ___start Test-PersistSource
+    if ($Help)
+    { return ___return (Get-Help Test-PersistSource -Full) 
+    }
+    ___debug "File:$File Remote:$Remote"
+
+    $path = "C:/Users/grego/.hks/hkshell/modules/persist/$File"
+    if (-not (Test-Path $path))
+    { Write-Warning "Not found: $path"; return ___return $false 
+    }
+
+    $bytes = [byte[]]([IO.File]::ReadAllBytes($path) | Where-Object { $_ -ne 13 })
+    $local = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+
+    $out = ssh -o ConnectTimeout=5 $Remote "bash -c `"tr -d '\r' < /home/hks/hksmob/hkshell/modules/persist/$File | sha256sum`""
+    $arch = if ($LASTEXITCODE -eq 0 -and $out)
+    { (-split $out)[0] 
+    }
+
+    $text = Get-Content $path -Raw
+    return ___return ([pscustomobject]@{
+            Match       = if ($arch)
+            { $local -eq $arch 
+            } else
+            { 'Arch unreachable' 
+            }
+            HandleLine  = $text -match 'fn handleLine\('
+            FlushFixed  = [regex]::Matches($text, 'peerHandshakeAndFlush\(').Count -eq 3
+        })
+}
