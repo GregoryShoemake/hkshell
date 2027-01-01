@@ -2,6 +2,7 @@ const std = @import("std");
 
 const DEFAULT_PORT: u16 = 47119;
 const ARCH_IP = "192.168.1.41";
+const ARCH_IP_PUBLIC = "192.168.1.41";
 const WIN11_IP = "192.168.1.42";
 
 const SyncState = enum {
@@ -578,7 +579,6 @@ fn handleLine(store: *Store, stream: *std.Io.net.Stream, line: []const u8) void 
             writeAllStream(stream, store.io, "{\"ok\":false,\"error\":\"invalid_set\"}\n") catch {};
             return;
         };
-        peerHandshakeAndFlush(store, alloc);
 
         store.mutex.lock(store.io) catch return;
         const has_pending = store.pending.items.len > 0;
@@ -611,7 +611,6 @@ fn handleLine(store: *Store, stream: *std.Io.net.Stream, line: []const u8) void 
     if (std.mem.startsWith(u8, line, "DEL ")) {
         const key = std.mem.trim(u8, line["DEL ".len..], " ");
         const deleted = store.deleteKey(key) catch false;
-        peerHandshakeAndFlush(store, alloc);
         const resp = std.fmt.allocPrint(alloc, "{{\"ok\":true,\"deleted\":{}}}\n", .{deleted}) catch return;
         defer alloc.free(resp);
         writeAllStream(stream, store.io, resp) catch {};

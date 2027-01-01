@@ -1,15 +1,8 @@
 importhks persist
 importhks net
-if ($null -eq $global:_pb_module_location )
-{
-    if ($PSVersionTable.PSVersion.Major -ge 3)
-    {
-        $global:_pb_module_location = $PSScriptRoot
-    } else
-    {
-        $global:_pb_module_location = Split-Path -Parent $MyInvocation.MyCommand.Definition
-    }
-}
+
+$script:pbapiKey = Get-Persist pbapikey
+
 function pb_debug ($message, $messageColor, $meta)
 {
     if (!$global:_debug_)
@@ -50,12 +43,14 @@ function pb_debug_return
 function Get-Devices ($apiKey)
 {
     if($null -eq $apiKey)
-    { $apiKey = Use-Scope Contacts Get-PersistentVariable pushBulletAPIKey 
+    { 
+        #$apiKey = Use-Scope Contacts Get-PersistentVariable pushBulletAPIKey 
+        $pbapiKey = Get-Persist pbapikey
     }
-    if($null -eq $apiKey)
+    if($null -eq $pbapiKey)
     { Write-Host "No API Key" -ForegroundColor Red; return 
     }
-    $res = https "GET /v2/devices" "api.pushbullet.com" "Access-Token: $apiKey"
+    $res = https "GET /v2/devices" "api.pushbullet.com" "Access-Token: $pbapiKey"
     $jsonString = __match $res "{.+}" -g
     $json = (ConvertFrom-Json $jsonString)
     return $json.devices
@@ -76,21 +71,7 @@ function New-PushBulletPush
     ___debug "initial:title:$title"
     ___debug "initial:filePath:$filePath"
 
-    $rawKey = Use-Scope Contacts Get-PersistentVariable pushBulletAPIKey
-    if ($rawKey -is [System.Array])
-    { $rawKey = $rawKey[-1] 
-    }
-    if ($rawKey -and $rawKey.PSObject.Properties['Value'])
-    { $rawKey = $rawKey.Value 
-    }
-    $apiKey = ([string]$rawKey).Trim()
-
-    ___debug "apiKeyLength:$($apiKey.Length)"
-
-    if ([string]::IsNullOrWhiteSpace($apiKey))
-    {
-        throw "Pushbullet API key is empty. Check Use-Scope Contacts Get-PersistentVariable pushBulletAPIKey."
-    }
+    $apiKey = __default $pbapiKey $(Get-Persist pbapikey)
 
     $headers = @{
         "Access-Token" = $apiKey
@@ -341,7 +322,8 @@ function Get-Text ($who,$expand)
 
     ___debug "Currently this function only supports returning the last text of the thread. Trying to resolve this issue."
     Invoke-PushScope Contacts
-    $apiKey = persist pushBulletApiKey
+    $apiKey = __default $pbapiKey $(Get-Persist pbapikey)
+    
     
     while($null -eq $apiKey)
     {

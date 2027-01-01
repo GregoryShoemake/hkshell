@@ -36,7 +36,13 @@ function Invoke-PersistRaw
         $reader = [System.IO.StreamReader]::new($stream)
         $writer.AutoFlush = $true
         $writer.WriteLine($Command)
-        return ___return $reader.ReadLine()
+        try
+        {
+            return ___return $reader.ReadLine()
+        } catch
+        {
+            return ___return $_
+        }
     } finally
     {
         $client.Dispose()
@@ -67,12 +73,51 @@ function Set-Persist
     ___debug "Data:$json"
     return ___return ((Invoke-PersistRaw "SET $json") | ConvertFrom-Json)
 }
+New-Alias -Name psset -Value Set-Persist -Scope Global -Force -ErrorAction SilentlyContinue
+
+<#
+.SYNOPSIS
+Lists all keys, values and sync states from the local store file.
+.PARAMETER Path
+Path to persist.json.
+.EXAMPLE
+Get-PersistAll
+#>
+function Get-PersistAll
+{
+    [CmdletBinding()]
+    param(
+        [string]$Path = "$HOME\.hkshell\persist\persist.json",
+        [switch]$Help
+    )
+    ___start Get-PersistAll
+    if ($Help)
+    { return ___return (Get-Help Get-PersistAll -Full) 
+    }
+    ___debug "Path:$Path"
+
+    if (-not (Test-Path $Path))
+    { return ___return $null 
+    }
+    $store = Get-Content $Path -Raw | ConvertFrom-Json
+
+    $all = $store.items.PSObject.Properties |
+        Where-Object { -not $_.Value.deleted } |
+        ForEach-Object {
+            [pscustomobject]@{
+                Key   = $_.Name
+                Value = $_.Value.value
+                State = $_.Value.sync_state
+            }
+        }
+    return ___return $all
+}
 
 <#
 .SYNOPSIS
 Reads a persisted value, or $null if missing.
 .PARAMETER Key
-Key to read.
+Key to read. If null all values are returned
 .PARAMETER Meta
 Include metadata (read/update counts, origin, sync state).
 .EXAMPLE
@@ -82,7 +127,7 @@ function Get-Persist
 {
     [CmdletBinding(DefaultParameterSetName='Run')]
     param(
-        [Parameter(Mandatory, Position=0, ParameterSetName='Run')][string]$Key,
+        [Parameter(Position=0, ParameterSetName='Run')][string]$Key,
         [Parameter(ParameterSetName='Run')][switch]$Meta,
         [Parameter(Mandatory, ParameterSetName='Help')][switch]$Help
     )
@@ -91,6 +136,11 @@ function Get-Persist
     { return ___return (Get-Help Get-Persist -Full) 
     }
     ___debug "Key:$Key Meta:$Meta"
+
+    if ([string]::IsNullOrWhiteSpace($Key))
+    {
+        return ___return (Get-PersistAll)
+    }
 
     $verb = if ($Meta)
     { 'META' 
@@ -103,6 +153,7 @@ function Get-Persist
     }
     return ___return ($raw | ConvertFrom-Json)
 }
+New-Alias -Name psget -Value Get-Persist -Scope Global -Force -ErrorAction SilentlyContinue
 
 <#
 .SYNOPSIS
@@ -127,6 +178,7 @@ function Remove-Persist
 
     return ___return ((Invoke-PersistRaw "DEL $Key") | ConvertFrom-Json)
 }
+New-Alias -Name psrem -Value Remove-Persist -Scope Global -Force -ErrorAction SilentlyContinue
 
 <#
 .SYNOPSIS
