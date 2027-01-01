@@ -292,3 +292,43 @@ function Test-PersistSource
             FlushFixed  = [regex]::Matches($text, 'peerHandshakeAndFlush\(').Count -eq 3
         })
 }
+
+<#
+.SYNOPSIS
+Shows line differences between the local and Arch source. No output rows means a match.
+.EXAMPLE
+Compare-PersistSource
+#>
+function Compare-PersistSource
+{
+    [CmdletBinding()]
+    param(
+        [string]$File = 'src/persist.zig',
+        [string]$Remote = 'hks@192.168.1.41',
+        [switch]$Help
+    )
+    ___start Compare-PersistSource
+    if ($Help)
+    { return ___return (Get-Help Compare-PersistSource -Full) 
+    }
+    ___debug "File:$File Remote:$Remote"
+
+    $tmp = New-TemporaryFile
+    try
+    {
+        scp -q -o ConnectTimeout=5 "${Remote}:/home/hks/hksmob/hkshell/modules/persist/$File" $tmp.FullName
+        if ($LASTEXITCODE -ne 0)
+        { Write-Warning 'Copy failed'; return ___return 
+        }
+
+        $local = Get-Content "C:/Users/grego/.hks/hkshell/modules/persist/$File"
+        $arch = Get-Content $tmp.FullName
+        $diff = Compare-Object $local $arch -CaseSensitive
+        if (-not $diff)
+        { Write-Host 'Match' -ForegroundColor Green 
+        }
+        return ___return $diff
+    } finally
+    { Remove-Item $tmp -ErrorAction SilentlyContinue 
+    }
+}
