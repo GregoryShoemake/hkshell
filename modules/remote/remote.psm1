@@ -28,136 +28,140 @@ function r_debug_function ($function, $messageColor , $meta)
         write-Host -NoNewline " $meta " -ForegroundColor Yellow
     }
 }
-function Open-SSHConnection ($target, $user)
-{
-    $SCOPEbak = ($global:SCOPE -split "::")[0]
-    persist -> SSH
-    r_debug_function Open-SSHConnection DarkCyan
-    r_debug "Target: $target" DarkGray
-    r_debug "User: $user" DarkGray
-    switch ($target)
-    {
-        { $_ -match "([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})" }
-        { 
-            $ip = $target
-            if (($null -ne $ip) -and ($ip -match "([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})"))
-            {
-                r_debug "Connecting SSH remote shell to target: $target | With Ip: $ip | With User: $user" Blue 
-                ssh $user@$ip
-            }
-        }
-        Default
-        {
-            $consString = persist [string] $target
-            $cons = $consString -split "::"
-            $userOr = $user
-            r_debug "Possible connections for: $target | `n$($cons)" Blue 
-            foreach ($con in $cons)
-            {
-                r_debug " * testing: $con" Blue 
-                $spl = $con -split ":"
-                $ip = $spl[0]
-                if ($null -ne $userOr)
-                {
-                    if($spl[1] -ne $userOr)
-                    { continue 
-                    }
-                }
-                r_debug " * testing: $($spl[1])@$($spl[0])" Blue 
-                $user = $spl[1]
-                if($null -eq $user)
-                {
-                    Write-Host "!_No user found for connection at $ip _____!`n`n$_`n" -ForegroundColor Red
-                    continue
-                }
-                if($spl.length -eq 3)
-                { $key = $spl[2] 
-                }
 
-                if (($null -ne $ip) -and ($ip -match "([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})"))
-                {
-                    r_debug "Connecting SSH remote shell to target: $target | With Ip: $ip | With User: $user" Blue 
-                    
-                    $port = Test-Port -Target $ip -Port 22 -Timeout 1000
-                    r_debug "Connect result: $($port.Open)"
-                    if($port.Open)
-                    {
-                        if($null -eq $key)
-                        { ssh $user@$ip 
-                        } else
-                        { ssh -i ~/.ssh/$key $user@$ip 
-                        }
-                        return
-                    }
-                }
-            }
+<#
+.SYNOPSIS
+Tests whether a TCP port is open.
+.EXAMPLE
+Test-Port 192.168.1.41 22
+#>
+function Test-Port
+{
+    [CmdletBinding()]
+    param([string]$Target, [int]$Port, [int]$Timeout = 1000, [switch]$Help)
+    ___start Test-Port
+    if ($Help)
+    { return ___return (Get-Help Test-Port -Full) 
+    }
+    ___debug "Target:$Target Port:$Port Timeout:$Timeout"
+
+    $client = [Net.Sockets.TcpClient]::new()
+    $open = $false
+    try
+    { $open = $client.ConnectAsync($Target, $Port).Wait($Timeout) -and $client.Connected 
+    } catch
+    { ___debug "connect failed: $_" 
+    } finally
+    { $client.Dispose() 
+    }
+
+    return ___return ([pscustomobject]@{ Target = $Target; Port = $Port; Open = $open })
+}
+
+<#
+.SYNOPSIS
+Opens ssh or sftp to an IP or a persist entry.
+.DESCRIPTION
+Entry fields: local, public, user, and optionally keyFiles (user -> file in ~/.ssh).
+#>
+function Connect-PersistHost
+{
+    [CmdletBinding()]
+    param([string]$Program, [string]$Target, [string]$User, [switch]$Help)
+    ___start Connect-PersistHost
+    if ($Help)
+    { return ___return (Get-Help Connect-PersistHost -Full) 
+    }
+    ___debug "Program:$Program Target:$Target User:$User"
+
+    if ($Target -match '^(\d{1,3}\.){3}\d{1,3}$')
+    {
+        $addresses = @($Target)
+        $login = $User
+        $entry = $null
+    } else
+    {
+        $entry = Get-Persist $Target
+        if (-not $entry)
+        {
+            Write-Host "No persist entry: $Target" -ForegroundColor Red
+            return ___return
+        }
+        $addresses = @($entry.local, $entry.public) | Where-Object { $_ }
+        $login = if ($User)
+        { $User 
+        } else
+        { $entry.user 
         }
     }
-    persist -> $SCOPEbak
-} 
-New-Alias -Name resh -Value Open-SSHConnection
 
-function Open-SFTPConnection ($target, $user, $command)
-{
-    $SCOPEbak = ($SCOPE -split "::")[0]
-    persist -> SSH
-    r_debug_function Open-SFTPConnection DarkCyan
-    r_debug "Target: $target" DarkGray
-    r_debug "User: $user" DarkGray
-    switch ($target)
-    {
-        { $_ -match "([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})" }
-        { 
-            $ip = $target
-            if (($null -ne $ip) -and ($ip -match "([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})"))
-            {
-                r_debug "Connecting SFTP remote shell to target: $target | With Ip: $ip | With User: $user | Command: $command" Blue 
-                sftp $user@$ip
-            }
-        }
-        Default
-        {
-            $cons = persist $target
-            $cons = $cons -split "::"
-            $userOr = $user
-            r_debug "Possible connections for: $target | `n$($cons)" Blue 
-            foreach ($con in $cons)
-            {
-                $spl = $con -split ":"
-                $ip = $spl[0]
-                if ($null -ne $userOr)
-                {
-                    if($spl[1] -ne $userOr)
-                    { continue 
-                    }
-                }
-                $user = $spl[1]
-                if($spl.length -eq 3)
-                { $key = $spl[2] 
-                }
-
-                if (($null -ne $ip) -and ($ip -match "([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})\.([0-9]{1,2}|[0-9]{3})"))
-                {
-                    r_debug "Connecting SFTP remote shell to target: $target | With Ip: $ip | With User: $user | Command: $command" Blue 
-                  
-                    $port = Test-Port -Target $ip -Port 22 -Timeout 1000
-                    r_debug "Connect result: $($port.Open)"
-                    if($port.Open)
-                    {
-                        if($null -eq $key)
-                        { sftp $user@$ip 
-                        } else
-                        { sftp -i ~/.ssh/$key $user@$ip 
-                        }
-                        return
-                    }
-                }
-            }
-        }
+    $options = @()
+    $key = if ($entry -and $login)
+    { $entry.keyFiles.$login 
     }
-    persist -> $SCOPEbak
-} 
-New-Alias -Name resftp -Value Open-SFTPConnection
+    if ($key)
+    { $options = '-i', (Join-Path $HOME ".ssh/$key") 
+    }
+
+    foreach ($ip in $addresses)
+    {
+        ___debug "testing $ip"
+        if (-not (Test-Port -Target $ip -Port 22 -Timeout 1000).Open)
+        { continue 
+        }
+        $destination = if ($login)
+        { "$login@$ip" 
+        } else
+        { $ip 
+        }
+        & $Program @options $destination
+        return ___return
+    }
+
+    Write-Host "Could not reach $Target on port 22" -ForegroundColor Red
+    return ___return
+}
+
+<#
+.SYNOPSIS
+SSH to a persist entry or IP (alias: resh).
+.EXAMPLE
+resh hkscenter root
+#>
+function Open-SSHConnection
+{
+    [CmdletBinding()]
+    param([string]$Target, [string]$User, [switch]$Help)
+    ___start Open-SSHConnection
+    if ($Help)
+    { return ___return (Get-Help Open-SSHConnection -Full) 
+    }
+
+    Connect-PersistHost ssh $Target $User
+    return ___return
+}
+
+<#
+.SYNOPSIS
+SFTP to a persist entry or IP (alias: resftp).
+.EXAMPLE
+resftp hkscenter
+#>
+function Open-SFTPConnection
+{
+    [CmdletBinding()]
+    param([string]$Target, [string]$User, [switch]$Help)
+    ___start Open-SFTPConnection
+    if ($Help)
+    { return ___return (Get-Help Open-SFTPConnection -Full) 
+    }
+
+    Connect-PersistHost sftp $Target $User
+    return ___return
+}
+
+Set-Alias -Name resh -Value Open-SSHConnection
+Set-Alias -Name resftp -Value Open-SFTPConnection
 
 function Copy-SFTP
 {
