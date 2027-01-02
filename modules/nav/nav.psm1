@@ -434,59 +434,78 @@ function Format-ChildItem ($items, [switch]$cache, [switch]$clearCache, [switch]
 }
 New-Alias -Name n_dir -Value Format-ChildItem -Scope Global -Force
 New-Alias -Name fchi -Value Format-ChildItem -Scope Global -Force
+<#
+.SYNOPSIS
+Lists a directory, or both panes when split mode is on.
+.DESCRIPTION
+  Show-Directories           Current location, or both panes
+  Show-Directories <path>    Only that path; split state is unchanged
+  Show-Directories -D        Directories only (shows files if there are none)
+  Show-Directories -Single   Current location only, even when split
+.EXAMPLE
+Show-Directories -D -Tree
+#>
 function Show-Directories
 {
     [CmdletBinding()]
     param (
-        [Parameter()]
         $path,
-        [Parameter()]
-        [switch]
-        $D,
-        [Parameter()]
-        [switch]
-        $Tree,
-        [Parameter()]
-        [int]
-        $dep = 0
-
+        [switch]$D,
+        [switch]$Tree,
+        [int]$dep = 0,
+        [switch]$Single,
+        [switch]$Help
     )
     ___start Show-Directories
-    ___debug "D:$D"
-    ___debug "Tree:$Tree"
-    ___debug "dep:$dep"
-    if ($null -eq $path)
-    {
-        $path = "$(Get-Location)"
+    if ($Help)
+    { return ___return (Get-Help Show-Directories -Full) 
     }
-    ___debug "path:$path as $($path.GetType())"
-    if($path -is [System.Array] -or $path.Count -gt 1)
+    ___debug "path:$path D:$D Tree:$Tree dep:$dep Single:$Single"
+
+    if ($path -is [array])
     {
         foreach ($p in $path)
         {
-            if($null -eq $p)
-            { continue
+            if ($null -ne $p)
+            { Show-Directories $p -D:$D -Tree:$Tree -dep $dep 
             }
-            Show-Directories $p -D:$D -Tree:$Tree
         }
         return ___return
     }
-    $path = Get-Path $path
 
-    $res = Get-ChildItem -Force -Path $path -depth $dep -ErrorAction SilentlyContinue | Where-Object { ($_.psiscontainer -and $D) -or !$D }
-
-    if($null -eq $res)
-    { $res = Get-ChildItem -Force -Path $path -Depth $dep -ErrorAction SilentlyContinue
+    $list = {
+        param($target)
+        $resolved = if ($target)
+        { Get-Path $target 
+        }
+        if (-not $resolved)
+        { Write-Host "Not found: $target" -ForegroundColor Yellow; return 
+        }
+        $all = @(Get-ChildItem -LiteralPath $resolved -Force -Depth $dep -ErrorAction SilentlyContinue)
+        $shown = @($all | Where-Object { -not $D -or $_.PSIsContainer })
+        if ($shown.Count)
+        { $shown 
+        } else
+        { $all 
+        }
     }
 
-    Format-ChildItem $res -Tree:$Tree
+    $split = $global:GoSplit
+    if ($null -eq $path -and -not $Single -and $split -and $split.Enabled)
+    {
+        $items = @( @(& $list $split.Left.Path), @(& $list $split.Right.Path) )
+    } else
+    {
+        if ($null -eq $path)
+        { $path = "$(Get-Location)" 
+        }
+        $items = @(& $list $path)
+    }
 
-    write-host "
-    "
-    ___end
+    Format-ChildItem $items -Tree:$Tree
+    Write-Host "`n"
+    return ___return
 }
-New-Alias -Name 'sdir' -Value 'Show-Directories' -Scope Global -Force
-
 
 function n_log
 {
