@@ -710,6 +710,18 @@ function Invoke-Go
 
         if (-not $resolved)
         {
+            $hits = @($global:shortcuts | Where-Object {
+                    $_ -match (__stringify_regex $RawPath) -and (Test-Path -LiteralPath $_ -PathType Container)
+                })
+            if ($hits.Count -eq 1)
+            { $resolved = $hits[0] 
+            } elseif ($hits.Count -gt 1)
+            { $resolved = $hits[(__choose_item $hits $null -substringLeft)] 
+            }
+        }
+
+        if (-not $resolved)
+        {
             Write-Host "$Side pane: '$RawPath' is not a reachable directory" -ForegroundColor Red
             return $false
         }
