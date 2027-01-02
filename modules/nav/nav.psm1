@@ -891,10 +891,6 @@ function Invoke-Go
         return ___return (Format-ChildItem $items -tree:$tree)
     }
 
-    if ((Get-Module persist) -and (Invoke-Persist clearHostOnInvokeGo?))
-    { Clear-Host 
-    }
-
     if ($null -ne $Until)
     {
         $dirs = Get-ChildItem -Force -Recurse (Get-Location) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer }

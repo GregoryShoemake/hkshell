@@ -2680,5 +2680,84 @@ Atypic, your friendly hipster coder master.
 New-Alias -Name persist -Value Invoke-Persist -Scope Global -Force
 New-Alias -Name Get-PersistentVariable -Value Invoke-Persist -Scope Global -Force
 
+<#
+.SYNOPSIS
+Imports old persist.cfg files, confirming and optionally encrypting each item.
+.EXAMPLE
+Import-PersistLegacy
+#>
+function Import-PersistLegacy
+{
+    [CmdletBinding()]
+    param([switch]$Help)
+    ___start Import-PersistLegacy
+    if ($Help)
+    { return ___return (Get-Help Import-PersistLegacy -Full) 
+    }
+
+    $scopes = [ordered]@{
+        USER      = 'C:/Users/grego/.powershell/persist.cfg'
+        HOST      = 'C:/Windows/System32/WindowsPowerShell/v1.0/persist.cfg'
+        CONTACTS  = 'C:/Users/grego/contacts/persist.cfg'
+        SSH       = 'C:/Users/grego/.ssh/persist.cfg'
+        passwords = 'C:/users/grego/.powershell/scopes/passwords/persist.cfg'
+        backup    = 'C:/users/grego/.powershell/scopes/backup/persist.cfg'
+        pay       = 'C:/Users/grego/.hkshell/pay/persist.cfg'
+        INSTANCE  = 'C:/Users/grego/.hks/hkshell/modules/persist/persist.cfg'
+    }
+
+    foreach ($scope in $scopes.Keys)
+    {
+        $path = $scopes[$scope]
+        if (-not (Test-Path -LiteralPath $path))
+        { Write-Warning "Missing: $path"; continue 
+        }
+
+        foreach ($line in Get-Content -LiteralPath $path)
+        {
+            if ($line -notmatch '^\s*(?:\[(\w+)\])?([^=]+?)\s*(?:=(.*))?$')
+            { continue 
+            }
+            $type = $Matches[1]
+            $name = "$scope.$($Matches[2])"
+            $text = "$($Matches[3])"
+
+            if ($name -match '["\\]')
+            { Write-Warning "Skipped unsafe key: $name"; continue 
+            }
+
+            $value = switch ($type)
+            {
+                { $_ -in 'bool', 'boolean' }
+                { $text -eq 'true'; break 
+                }
+                'int'
+                { [long]$text; break 
+                }
+                'array'
+                { , ($text -split ':'); break 
+                }
+                default
+                { $text 
+                }
+            }
+
+            Write-Host "`n$name = $text" -ForegroundColor Cyan
+            if (-not (__choice "Import? [y/n]"))
+            { continue 
+            }
+            if ($null -ne (Get-Persist $name) -and -not (__choice "Exists. Overwrite? [y/n]"))
+            { continue 
+            }
+
+            $secure = __choice "Encrypt? [y/n]"
+            $reply = Set-Persist @{ $name = $value } -Encrypt:$secure
+            if (-not $reply.ok)
+            { Write-Warning "Failed: $name" 
+            }
+        }
+    }
+    return ___return
+}
 
 . "$PSScriptRoot/persist_2.ps1"

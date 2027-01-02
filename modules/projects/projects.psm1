@@ -347,13 +347,6 @@ function Start-Project
         $name = $projects[$pick].Name
     }
 
-    if ($name -eq 'last')
-    {
-        $null = importhks persist
-        Start-Project (persist project)
-        return ___return
-    }
-
     Invoke-Persist -> user
     $baseName, $subName = $name -split '/', 2
 
