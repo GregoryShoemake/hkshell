@@ -200,7 +200,7 @@ Function Get-RegistryKeyPropertiesAndValues
 } #end function Get-RegistryKeyPropertiesAndValues
 New-Alias -Name rreg -Value Get-RegistryKeyPropertiesAndValues -Scope Global -Force -ErrorAction SilentlyContinue
 
-function Format-ChildItem ($items, [switch]$cache, [switch]$clearCache, [switch]$tree, [int]$columns = -1)
+function Format-ChildItem ($items, [switch]$cache, [switch]$clearCache, [switch]$tree, [int]$columns = -1) 
 {
     ___start Format-ChildItem
     'items','cache','clearCache','tree','columns' | % { ___debug "initial:${_}:$(gv $_ -ValueOnly)" }
@@ -267,6 +267,14 @@ function Format-ChildItem ($items, [switch]$cache, [switch]$clearCache, [switch]
         { Write-Host $t -f $c
         } }
     $hdr = { param($a,$b) & $wh $a DarkGray 0; & $wh $b DarkGray 0 }
+    $globals = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($g in $global:globalShortcuts)
+    {
+        if ($g)
+        { $null = $globals.Add([IO.Path]::GetFullPath($g).TrimEnd('\', '/')) 
+        }
+    }
+    $isGlobal = { param($e) $e.PSIsContainer -and $e.FullName -and $globals.Contains($e.FullName.TrimEnd('\', '/')) }
     $Script:lastParent = $null; $i = 0
     if ($items.Count -eq 0)
     { & $wh "`n            $PWD`n" DarkYellow 0; & $hdr "│ INDEX │  TYPE   │     LAST WRITE TIME     │  NAME" "├───────┼─────────┼─────────────────────────┼──────"; n_write_virtual_dirs 1 80; & $wh "`n          Empty" Red 0
@@ -391,7 +399,12 @@ function Format-ChildItem ($items, [switch]$cache, [switch]$clearCache, [switch]
             }
         }
         $nl = (($i + 1 + $global:virtual_offset) % $columns) -eq 0
-        & $wh $nm (& $col (& $acc $item) $sh) (-not $nl); $i++
+        $color = if (& $isGlobal $item)
+        { 'Yellow' 
+        } else
+        { & $col (& $acc $item) $sh 
+        }
+        & $wh $nm $color (-not $nl); $i++
         if ($d -and $tree -and $columns -eq 1)
         {
             $ch = @(Get-ChildItem $item.FullName -Force -ea 0)
@@ -402,7 +415,12 @@ function Format-ChildItem ($items, [switch]$cache, [switch]$clearCache, [switch]
                 }
                 & $wh (__pad "[$(n_convert_index $j)]$(if ($j -eq $ch.Count-1){'└── '}else{'├── '})" 47 ' ' -Left) DarkGray 1
                 $cs = Test-IsSymLink $c
-                & $wh "$(if($cs){'l'}elseif($c.PSIsContainer){'d'}else{'f'}) .. $($c.Name)$(if($cs){" -> $($c.ResolvedTarget)"})" (& $col (& $acc $c) [bool]($c.Attributes -band $global:hidden_or_system)) 0
+                $cc = if (& $isGlobal $c)
+                { 'Yellow' 
+                } else
+                { & $col (& $acc $c) ([bool]($c.Attributes -band $global:hidden_or_system)) 
+                }
+                & $wh "$(if($cs){'l'}elseif($c.PSIsContainer){'d'}else{'f'}) .. $($c.Name)$(if($cs){" -> $($c.ResolvedTarget)"})" $cc 0
             }
         }
     }
