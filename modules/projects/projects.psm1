@@ -903,6 +903,7 @@ function Start-Edit
         { $global:project['Path'] 
         }
         $files = @(Get-NvimFiles $projectPath |
+                ForEach-Object { $_ } |
                 ForEach-Object { if ($_ -is [IO.FileSystemInfo])
                     { $_.FullName 
                     } else

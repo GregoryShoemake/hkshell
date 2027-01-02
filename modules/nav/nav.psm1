@@ -68,7 +68,7 @@ function Import-Shortcuts
     if (-not (Test-Path -LiteralPath $generalPath))
     { $null = New-Item -Path $generalPath -ItemType File -Force 
     }
-    $general = @(ConvertFrom-ShortcutLines (Get-Content -LiteralPath $generalPath) $generalPath)
+    $general = @(ConvertFrom-ShortcutLines (Get-Content -LiteralPath $generalPath) $generalPath | ForEach-Object { $_ })
 
     $global:generalShortcuts = @($general | ForEach-Object Path)
     $global:globalShortcuts = @($general | Where-Object IsGlobal | ForEach-Object Path)
@@ -83,7 +83,7 @@ function Import-Shortcuts
             if ($IncludeGlobal)
             { $general | Where-Object IsGlobal 
             }
-            ConvertFrom-ShortcutLines (Get-Content -LiteralPath $confPath) $confPath
+            ConvertFrom-ShortcutLines (Get-Content -LiteralPath $confPath) $confPath | ForEach-Object { $_ }
         )
         $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $entries = @($candidates | Where-Object { $seen.Add($_.Path) })

@@ -1,4 +1,4 @@
-function Get-Shortcuts ([switch]$Tree)
+function Get-Shortcuts ([switch]$Tree) 
 {
     $items = @(foreach ($s in $global:shortcuts)
         {
