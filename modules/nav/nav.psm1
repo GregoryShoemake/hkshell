@@ -425,89 +425,319 @@ function n_log
     }
 }
 
+function Initialize-GoSplitState
+{
+    [CmdletBinding()]
+    param([switch]$Reset)
+
+    if ($Reset -or -not $global:GoSplit)
+    {
+        $global:GoSplit = [ordered]@{
+            Enabled = $false
+            Active  = 'Left' # 'Left' | 'Right'
+            Left    = @{ Path = $null; Last = $null; First = $null; History = @{}; Index = 0; Navigating = $false }
+            Right   = @{ Path = $null; Last = $null; First = $null; History = @{}; Index = 0; Navigating = $false }
+        }
+    }
+    $global:GoSplit
+}
+
+function Sync-GoSplitLegacyVars
+{
+    $s = Initialize-GoSplitState
+    $global:PWDLeftSplit  = $s.Left.Path
+    $global:PWDRightSplit = $s.Right.Path
+    $global:PWDL          = $s.Left.Path
+    $global:PWDR          = $s.Right.Path
+}
+
+<#
+.SYNOPSIS
+Navigate directories, with history, shortcuts, indexes and a two-pane split.
+
+.DESCRIPTION
+BASICS
+  Invoke-Go <path>        Go to a path and list it
+  Invoke-Go               List the current location
+  Invoke-Go ..            Go up one level
+  Invoke-Go <name> -C     Create the directory if missing, then enter it
+
+HISTORY AND PARENTS
+  Invoke-Go '.<'          Back (repeat the symbol or add a number: '.<2')
+  Invoke-Go '.>'          Forward
+  Invoke-Go '.^'          Parent ('.^3' goes up three)
+  Going somewhere new discards the forward history.
+
+INDEXES
+  Invoke-Go 2             Enter child directory 2 (zero-based)
+  Invoke-Go 2b            Enter item b inside directory 2
+  With $QueryResult set, indexes and name filters search those results.
+
+SHORTCUTS
+  A name that is not a path is matched against $global:shortcuts.
+
+SPLIT MODE
+  Invoke-Go -LeftSplit <path>    Set and focus the left pane
+  Invoke-Go -RightSplit <path>   Set and focus the right pane
+  Invoke-Go <path>               Navigate the focused pane; the shell follows
+  Invoke-Go -Focus l             Focus left (l, left, r, right)
+  Invoke-Go -Swap                Toggle focus; paths stay where they are
+  Invoke-Go -ClearSplit          Leave split mode
+
+  If both panes are set at once, right gets focus. -Swap or -Focus overrides.
+  Each pane keeps its own history.
+
+.PARAMETER in
+Path, index, history token, shortcut or filter.
+.PARAMETER C
+Create a missing directory.
+.PARAMETER A
+List all item types, not only directories.
+.PARAMETER tree
+Show listings as a tree.
+.PARAMETER passthru
+Also return the destination (in split mode, returns it instead of the listing).
+.PARAMETER Until
+Search recursively for a directory name (exact, then regex) and go there.
+.PARAMETER LeftSplit
+Left pane directory.
+.PARAMETER RightSplit
+Right pane directory.
+.PARAMETER ClearSplit
+Close split mode.
+.PARAMETER Swap
+Toggle the focused pane.
+.PARAMETER Focus
+Pane to focus.
+.PARAMETER reset
+Clear history and split state.
+.PARAMETER Help
+Show this manual.
+.EXAMPLE
+Invoke-Go -LeftSplit C:\src -RightSplit C:\temp
+.EXAMPLE
+Invoke-Go -Until modules
+#>
 function Invoke-Go
 {
     [CmdletBinding()]
-    param ($in, [switch]$C, [switch]$A, [switch]$tree, [switch]$passthru, $Until, $LeftSplit, $RightSplit, [switch]$ClearSplit, [switch]$Swap, [string]$Focus, [switch]$reset)
+    param (
+        $in,
+        [switch]$C,
+        [switch]$A,
+        [switch]$tree,
+        [switch]$passthru,
+        $Until,
+        $LeftSplit,
+        $RightSplit,
+        [switch]$ClearSplit,
+        [switch]$Swap,
+        [string]$Focus,
+        [switch]$reset,
+        [switch]$Help,
+        [Parameter(DontShow)][switch]$_SplitInner
+    )
+
     ___start Invoke-Go
-    foreach ($k in 'in','C','A','tree','passthru','Until','LeftSplit','RightSplit','ClearSplit','Swap','Focus','reset')
-    { ___debug "${k}:$(Get-Variable $k -ValueOnly)"
+    if ($Help)
+    { return ___return (Get-Help Invoke-Go -Full) 
     }
+    ___debug ("args:" + (($PSBoundParameters.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '; '))
 
-    $SetLastDir = { param($p) if ($global:project)
-        { if ($null -eq $global:project.LastDirectory)
-            { $global:project.add("LastDirectory",$p)
-            } else
-            { $global:project.LastDirectory = $p
-            }
-        } }
-    $MoveSplit = { param($side, $path)
-        $isL = $side -eq 'L'; $cur = if ($isL)
-        { $global:PWDLeftSplit
-        } else
-        { $global:PWDRightSplit
-        }
-        if ($cur)
-        { Push-Location $cur
-        }
-        $resolved = Get-Path $path
-        if ($isL)
-        { $global:PWDLeftSplit = $resolved; $global:PWDL = $resolved
-        } else
-        { $global:PWDRightSplit = $resolved; $global:PWDR = $resolved
-        }
-        if ($cur)
-        { Pop-Location
-        }
-    }
-
-    if ($Swap)
-    { Set-Location $(if ("$PWD" -eq "$global:PWDRightSplit")
-            { "$global:PWDLeftSplit"
-            } else
-            { "$global:PWDRightSplit"
-            })
-    } elseif ($Focus)
+    if ($Focus -and $Focus -notmatch '^(l(eft)?|r(ight)?)$')
     {
-        if (__match $Focus.ToLower() "r(ight)?")
-        { Set-Location "$global:PWDRightSplit"
-        } elseif (__match $Focus.ToLower() "l(eft)?")
-        { Set-Location "$global:PWDLeftSplit"
+        Write-Host "Invalid -Focus '$Focus'. Expected l(eft) or r(ight)." -ForegroundColor Red
+        return ___return
+    }
+
+    $split = Initialize-GoSplitState
+    $D = -not $A
+
+    $SetLastDir = {
+        param($p)
+        if ($global:project)
+        {
+            if ($null -eq $global:project.LastDirectory)
+            { $global:project.Add('LastDirectory', $p) 
+            } else
+            { $global:project.LastDirectory = $p 
+            }
+        }
+    }
+
+    $RecordPaneHistory = {
+        param($pane, [string]$prevPwd, [string]$newPwd)
+        if (-not $pane.History.Count)
+        { $pane.Index = 0; $pane.History[0] = $prevPwd 
+        }
+        $pane.Index += 1
+        $pane.History[$pane.Index] = $newPwd
+        @($pane.History.Keys) | Where-Object { $_ -gt $pane.Index } | ForEach-Object { $pane.History.Remove($_) }
+        $pane.Last = $prevPwd
+        $first = Get-ChildItem -LiteralPath $newPwd -Force -ErrorAction SilentlyContinue | Select-Object -First 1
+        $pane.First = if ($first -and $first.PSProvider.Name -eq 'Registry')
+        { $first.Name 
         } else
-        { Write-Host "!_Invalid input:  $Focus  ... Expected l(eft) or r(ight)_____!`n`n$Focus`n" -ForegroundColor Red
+        { $first.FullName 
         }
     }
 
-    if ($reset)
-    { $ClearSplit = $true; $global:history = $null; $global:history_index = $null
-    }
-    if ($ClearSplit)
-    { $global:PWDRightSplit = $null; $global:PWDLeftSplit = $null; Invoke-Go ./; return ___return
+    $SetPanePath = {
+        param([ValidateSet('Left','Right')]$Side, $RawPath)
+        $pane = $split[$Side]
+        $prev = if ($pane.Path)
+        { $pane.Path 
+        } else
+        { "$PWD" 
+        }
+        $resolved = $null
+        $pushed = $false
+        try
+        {
+            Push-Location -LiteralPath $prev -ErrorAction Stop
+            $pushed = $true
+            $resolved = Get-Path $RawPath
+            if (-not $resolved)
+            { $resolved = (Resolve-Path -LiteralPath $RawPath -ErrorAction Stop).Path 
+            }
+            if (-not (Test-Path -LiteralPath $resolved -PathType Container))
+            { $resolved = $null 
+            }
+        } catch
+        { $resolved = $null 
+        } finally
+        { if ($pushed)
+            { Pop-Location 
+            } 
+        }
+
+        if (-not $resolved)
+        {
+            Write-Host "$Side pane: '$RawPath' is not a reachable directory" -ForegroundColor Red
+            return $false
+        }
+        $pane.Path = $resolved
+        & $RecordPaneHistory $pane $prev $resolved
+        $split.Enabled = $true
+        Sync-GoSplitLegacyVars
+        return $true
     }
 
-    if (($global:PWDLeftSplit -or $global:PWDRightSplit) -and ($null -eq $LeftSplit -and $null -eq $RightSplit))
-    { $LeftSplit = $global:PWDLeftSplit
+    if ($reset -or $ClearSplit)
+    {
+        if ($reset)
+        { $global:history = $null; $global:history_index = $null 
+        }
+        $global:GoSplit = $null
+        Sync-GoSplitLegacyVars
+        $split = Initialize-GoSplitState
+        ___debug "split cleared"
+        if ($null -eq $in -and $null -eq $LeftSplit -and $null -eq $RightSplit)
+        {
+            ___end
+            return
+        }
     }
+
+    $splitChanged = $false
     if ($null -ne $LeftSplit)
-    { & $MoveSplit 'L' $LeftSplit; if (-not $global:PWDRightSplit)
-        { $global:PWDRightSplit = "$PWD"
+    {
+        if (-not (& $SetPanePath 'Left' $LeftSplit))
+        { return ___return 
         }
+        if (-not $split.Right.Path)
+        { $split.Right.Path = "$PWD"; Sync-GoSplitLegacyVars 
+        }
+        $split.Active = 'Left'
+        $splitChanged = $true
     }
     if ($null -ne $RightSplit)
-    { & $MoveSplit 'R' $RightSplit; if (-not $global:PWDLeftSplit -and $null -ne $LeftSplit)
-        { $global:PWDLeftSplit = "$PWD"
+    {
+        if (-not (& $SetPanePath 'Right' $RightSplit))
+        { return ___return 
         }
+        if (-not $split.Left.Path)
+        { $split.Left.Path = "$PWD"; Sync-GoSplitLegacyVars 
+        }
+        $split.Active = 'Right'
+        $splitChanged = $true
     }
 
-    if ($global:PWDLeftSplit -or $global:PWDRightSplit)
+    if ($Swap -and $split.Enabled)
     {
-        $items = @(@(Get-ChildItem $global:PWDLeftSplit -Force -ErrorAction SilentlyContinue), @(Get-ChildItem $global:PWDRightSplit -Force -ErrorAction SilentlyContinue))
-        ___debug "items:`n$($items[0])`n`n$($items[1])"
-        return ___return (Format-ChildItem $items)
+        $split.Active = if ($split.Active -eq 'Right')
+        { 'Left' 
+        } else
+        { 'Right' 
+        }
+        $splitChanged = $true
+    } elseif ($Focus)
+    {
+        $split.Active = if ($Focus -match '^r')
+        { 'Right' 
+        } else
+        { 'Left' 
+        }
+        $splitChanged = $true
+    }
+
+    if ($split.Enabled -and -not $_SplitInner)
+    {
+        $activePane = $split[$split.Active]
+        $targetLoc  = if ($activePane.Path)
+        { $activePane.Path 
+        } else
+        { "$PWD" 
+        }
+        if (-not $activePane.History.Count)
+        { $activePane.History[0] = $targetLoc; $activePane.Index = 0 
+        }
+        $global:history = $activePane.History
+        $global:history_index = $activePane.Index
+        $global:last = $activePane.Last
+        $global:first = $activePane.First
+
+        $innerResult = $null
+        if (($null -ne $in) -or ($null -ne $Until) -or $C)
+        {
+            try
+            { Push-Location -LiteralPath $targetLoc -ErrorAction Stop 
+            } catch
+            { Write-Host "Pane directory is gone: $targetLoc" -ForegroundColor Red; return ___return 
+            }
+            try
+            {
+                $innerResult = Invoke-Go -in $in -C:$C -A:$A -tree:$tree -passthru:$passthru -Until $Until -_SplitInner
+                $activePane.Path = "$PWD"
+                $activePane.History = $global:history
+                $activePane.Index = $global:history_index
+                $activePane.Last = $global:last
+                $activePane.First = $global:first
+                Sync-GoSplitLegacyVars
+            } finally
+            {
+                Pop-Location
+            }
+            Set-Location -LiteralPath $activePane.Path
+        } elseif ($splitChanged)
+        {
+            Set-Location -LiteralPath $targetLoc
+        }
+
+        ___debug "split active=$($split.Active) left=$($split.Left.Path) right=$($split.Right.Path)"
+        if ($passthru)
+        { return ___return $innerResult 
+        }
+
+        $items = @(
+            @(Get-ChildItem -LiteralPath $split.Left.Path -Force -ErrorAction SilentlyContinue | Where-Object { $A -or $_.PSIsContainer }),
+            @(Get-ChildItem -LiteralPath $split.Right.Path -Force -ErrorAction SilentlyContinue | Where-Object { $A -or $_.PSIsContainer })
+        )
+        return ___return (Format-ChildItem $items -tree:$tree)
     }
 
     if ((Get-Module persist) -and (Invoke-Persist clearHostOnInvokeGo?))
-    { Clear-Host
+    { Clear-Host 
     }
 
     if ($null -ne $Until)
@@ -515,209 +745,226 @@ function Invoke-Go
         $dirs = Get-ChildItem -Force -Recurse (Get-Location) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer }
         $res = @($dirs | Where-Object { $_.Name -eq $Until })
         if (-not $res.Count)
-        { $res = @($dirs | Where-Object { $_.Name -match $Until })
+        { $res = @($dirs | Where-Object { $_.Name -match $Until }) 
         }
         if (-not $res.Count)
-        { Write-Host "Directory matching $Until not found" -ForegroundColor Yellow; return ___return
+        { Write-Host "Directory matching $Until not found" -ForegroundColor Yellow; return ___return 
         }
         if ($res.Count -gt 1)
-        { Write-Host "Multiple matches for $Until" -ForegroundColor Yellow; Format-ChildItem $res; $res = @($res[[int](Read-Host "Input index of desired directory: ")])
+        {
+            Write-Host "Multiple matches for $Until" -ForegroundColor Yellow
+            Format-ChildItem $res -tree:$tree | Out-Host
+            $res = @($res[[int](Read-Host 'Input index of desired directory')])
         }
         $dest = $res[0].FullName; ___debug " -> $dest"
-        Invoke-Go $dest -A:$A -C:$C -tree:$tree
+        Invoke-Go $dest -A:$A -C:$C -tree:$tree -_SplitInner:$_SplitInner
         return ___return $(if ($passthru)
-            { $dest
+            { $dest 
             })
     }
 
     if ($null -eq $in)
-    { $in = "$(Get-Location)"
+    { $in = "$(Get-Location)" 
     }
-    $global:history_navigating = $false
+    $navigating = $false
 
-    if ($in -match "\.<|\.>|\.\^")
+    if ($in -match '\.<|\.>|\.\^')
     {
-        $tok = if ($in -match "\.<")
-        { '<'
-        } elseif ($in -match "\.>")
-        { '>'
+        $tok = if ($in -match '\.<')
+        { '<' 
+        } elseif ($in -match '\.>')
+        { '>' 
         } else
-        { '^'
+        { '^' 
         }
-        $num = if ($in -match "[0-9]+")
-        { [int]($(__match $in "[1-9]([0-9]+)?" -Get) -replace '^$', '1')
+        $num = if ($in -match '[0-9]+')
+        { [int]($(__match $in '[1-9]([0-9]+)?' -Get) -replace '^$', '1') 
         } else
-        { ([regex]::Matches($in, [regex]::Escape($tok))).Count
+        { ([regex]::Matches($in, [regex]::Escape($tok))).Count 
         }
         if ($tok -eq '^')
-        { $in = "$PWD"; for ($i = 0; $i -lt $num; $i++)
-            { $in = Split-Path $in
+        {
+            $in = "$PWD"
+            for ($i = 0; $i -lt $num; $i++)
+            { $in = Split-Path $in 
             }
-        } else
+        } elseif ($global:history -is [hashtable] -and $global:history.Count)
         {
             $dir = if ($tok -eq '<')
-            { -1
+            { -1 
             } else
-            { 1
+            { 1 
             }
-            $maxIdx = if ($global:history -is [hashtable])
-            { [Math]::Max(0, $global:history.Keys.Count - 1)
-            } else
-            { 0
-            }
-            $global:history_index = [Math]::Clamp(($global:history_index + $dir * $num), 0, $maxIdx)
-            $in = $global:history[$global:history_index]; $global:history_navigating = $true
+            $maxIdx = $global:history.Count - 1
+            $global:history_index = [Math]::Clamp([int]($global:history_index + $dir * $num), 0, $maxIdx)
+            $in = $global:history[$global:history_index]
+            $navigating = $true
+        } else
+        {
+            Write-Host "No history yet" -ForegroundColor Yellow
+            return ___return
         }
     }
 
-    $D = -not $A
-    if ($global:_debug_)
-    { Write-Host " GO => $in`n  \ Create Missing Path? $C`n  \ Show All Item Types? $A" -ForegroundColor DarkGray
-    }
+    ___debug "GO => $in | Create Missing Path? $C | Show All Item Types? $A"
 
-    if ($in -eq "..")
+    if ($in -eq '..')
     {
         $up = Split-Path "$PWD"
         $in = if ($up)
-        { $up
+        { $up 
         } else
-        { "$PWD"
+        { "$PWD" 
         }
-    } elseif ($null -ne $global:QueryResult)
+    } elseif ($null -ne $global:QueryResult -and -not [IO.Path]::IsPathRooted("$in"))
     {
-        ___debug "Parsing Query Results"
-        if ($in -match "^([0-9]+|f)([a-zA-Z]+)?$")
+        ___debug 'Parsing Query Results'
+        if ($in -match '^([0-9]+|f)([a-zA-Z]+)?$')
         {
             $subIdx = $null; $idx = if ($in -eq 'f')
-            { 0
+            { 0 
             } else
-            { [int](__match $in "[0-9]+" -Get)
+            { [int](__match $in '[0-9]+' -Get) 
             }
-            if ($in -match "[a-zA-Z]+" -and $in -ne 'f')
-            { $subIdx = [int](n_convert_index (__match $in "[a-zA-Z]+" -Get))
+            if ($in -match '[a-zA-Z]+' -and $in -ne 'f')
+            { $subIdx = [int](n_convert_index (__match $in '[a-zA-Z]+' -Get)) 
             }
             if ($global:QueryResult.Length -le $idx)
-            { Write-Host "Out of index for QueryResults: $idx out of $($global:QueryResult.Length)" -ForegroundColor Red; return ___return
+            { Write-Host "Out of index for QueryResults: $idx out of $($global:QueryResult.Length)" -ForegroundColor Red; return ___return 
             }
             $target = $global:QueryResult[$idx]
             $dest = if ($null -ne $subIdx)
-            { (Get-ChildItem $target.FullName -Force -ErrorAction SilentlyContinue)[$subIdx].FullName
+            { (Get-ChildItem -LiteralPath $target.FullName -Force -ErrorAction SilentlyContinue)[$subIdx].FullName 
             } else
-            { $target.FullName
+            { $target.FullName 
             }
-            ___debug " -> $dest"; Invoke-Go $dest -C:$C -A:$A -tree:$tree
+            ___debug " -> $dest"; Invoke-Go $dest -C:$C -A:$A -tree:$tree -_SplitInner:$_SplitInner
             return ___return $(if ($passthru)
-                { $dest
+                { $dest 
                 })
         }
         $arr = @($global:QueryResult | Where-Object { $_.Name -match $in })
         if ($arr.Count -eq 1)
-        { $in = $arr[0].FullName
+        { $in = $arr[0].FullName 
         } elseif ($arr.Count -gt 1)
         {
             Write-Host "`nMultiple matches found:"
             for ($i = 0; $i -lt $arr.Count; $i++)
-            { Write-Host "[$i] $($arr[$i].FullName)"
+            { Write-Host "[$i] $($arr[$i].FullName)" 
             }
-            $in = $arr[[int](Read-Host "Pick index of desired path")].FullName
+            $in = $arr[[int](Read-Host 'Pick index of desired path')].FullName
         }
     }
 
-    # Resolved after the query check, because Get-Path can clear query results
     $resolvedPath = try
-    { Get-Path $in
+    { Get-Path $in 
     } catch
-    { $null
+    { $null 
     }
-    if ($resolvedPath -and (Test-Path $resolvedPath))
+    $exists = $resolvedPath -and (Test-Path -LiteralPath $resolvedPath)
+
+    if (-not $exists -and $C)
+    {
+        try
+        {
+            $resolvedPath = (New-Item -Path $in -ItemType Directory -Force -ErrorAction Stop).FullName
+            $exists = $true
+        } catch
+        { Write-Error $_; return ___return 
+        }
+    }
+
+    if ($exists)
     {
         $in = $resolvedPath; & $SetLastDir $in; $global:last = "$PWD"
         if ($null -eq $global:history)
-        { $global:history_index = 0; $global:history = @{ 0 = $global:last }
+        { $global:history_index = 0; $global:history = @{ 0 = $global:last } 
         }
-        Set-Location "$in"
-        if (-not $global:history_navigating)
-        { $global:history_index += 1; $global:history[$global:history_index] = "$PWD"
+        Set-Location -LiteralPath "$in"
+        if (-not $navigating)
+        {
+            $global:history_index += 1
+            $global:history[$global:history_index] = "$PWD"
+            @($global:history.Keys) | Where-Object { $_ -gt $global:history_index } | ForEach-Object { $global:history.Remove($_) }
         }
-        $first = Get-ChildItem "$PWD" -Force -ErrorAction SilentlyContinue | Select-Object -First 1
-        $global:first = if ($first -and $first.PSProvider.Name -eq "Registry")
-        { $first.Name
+        $first = Get-ChildItem -LiteralPath "$PWD" -Force -ErrorAction SilentlyContinue | Select-Object -First 1
+        $global:first = if ($first -and $first.PSProvider.Name -eq 'Registry')
+        { $first.Name 
         } else
-        { $first.FullName
+        { $first.FullName 
         }
-        Show-Directories -D:$D -tree:$tree
-    } elseif ($C)
-    {
-        try
-        { New-Item $in -ItemType Directory -Force -ErrorAction Stop | Out-Null; Set-Location "$in" -ErrorAction Stop; Show-Directories -D:$D -tree:$tree; & $SetLastDir $in
-        } catch
-        { Write-Error $_
+        if (-not $_SplitInner)
+        { Show-Directories -D:$D -tree:$tree 
+        }
+        if ($passthru)
+        { return ___return "$PWD" 
         }
     } else
     {
-        if ($global:_debug_)
-        { Write-Host "`n~~~~~~~~~~`nShortcuts:`n" -ForegroundColor DarkCyan; n_log -columns 3 $global:shortcuts -ForegroundColor DarkGray; Write-Host "`n~~~~~~~~~~    `n" -ForegroundColor DarkCyan
-        }
+        ___debug ("Shortcuts:`n" + (($global:shortcuts | ForEach-Object { "  $_" }) -join "`n"))
         $arr = @()
         foreach ($s in $global:shortcuts)
         {
-            if (-not (Test-Path "$s"))
-            { Write-Host "`n!_   $s   __ LISTED SHORTCUT DOES NOT EXIST __!`n" -ForegroundColor Yellow; continue
+            if (-not (Test-Path -LiteralPath "$s"))
+            { Write-Host "`n!_   $s   __ LISTED SHORTCUT DOES NOT EXIST __!`n" -ForegroundColor Yellow; continue 
             }
             if ($s -match (__stringify_regex $in))
-            { $arr += $s
+            { $arr += $s 
             }
         }
         if ($arr.Count)
         {
             $idx = if ($arr.Count -eq 1)
-            { 0
+            { 0 
             } else
-            { Write-Host "`nMultiple matches found:"; __choose_item $arr $null -substringLeft
+            { Write-Host "`nMultiple matches found:"; __choose_item $arr $null -substringLeft 
             }
             $dest = $arr[$idx]; ___debug " -> $dest"
-            $null = Invoke-Go $dest -C:$C -A:$A -tree:$tree -passthru
+            $null = Invoke-Go $dest -C:$C -A:$A -tree:$tree -passthru -_SplitInner:$_SplitInner
             return ___return $(if ($passthru)
-                { $dest
+                { $dest 
                 })
         }
-        if ($in -match "^([0-9]+|f)?([a-zA-Z]+)?$" -and $in.Length -le 2)
+        if ($in -match '^([0-9]+|f)?([a-zA-Z]+)?$' -and $in.Length -le 2)
         {
             $subIdx = $null; $idx = 0
-            if ($in -match "[a-zA-Z]+" -and $in -ne 'f')
+            if ($in -match '[a-zA-Z]+' -and $in -ne 'f')
             {
-                $letters = __match $in "[a-zA-Z]+" -Get
-                if ($in -notmatch "[0-9]+|f")
-                { Write-Host "!_Invalid target format!    Expected [0-9|f]+[a-zA-Z]+   Found: $in _____!`n" -ForegroundColor Red; return ___return
+                $letters = __match $in '[a-zA-Z]+' -Get
+                if ($in -notmatch '[0-9]+|f')
+                { Write-Host "!_Invalid target format!    Expected [0-9|f]+[a-zA-Z]+   Found: $in _____!`n" -ForegroundColor Red; return ___return 
                 }
                 $f_ = $letters.StartsWith('f') -and $letters.Length -gt 1
                 $subIdx = [int](n_convert_index $(if ($f_)
-                        { $letters.Substring(1)
+                        { $letters.Substring(1) 
                         } else
-                        { $letters
+                        { $letters 
                         }))
                 $idx = if ($f_)
-                { 0
+                { 0 
                 } else
-                { [int](__match $in "[0-9]+" -Get)
+                { [int](__match $in '[0-9]+' -Get) 
                 }
-            } elseif ($in -match "^[0-9]+$")
-            { $idx = [int]$in
+            } elseif ($in -match '^[0-9]+$')
+            { $idx = [int]$in 
             }
-            $cin = @(Get-ChildItem (Get-Location) -Force | Where-Object { $_.PSIsContainer })[$idx]
-            $path = Get-Path $(if ($cin.PSProvider.Name -eq "Registry")
-                { $cin.Name
+            $cin = @(Get-ChildItem -LiteralPath (Get-Location) -Force | Where-Object { $_.PSIsContainer })[$idx]
+            if (-not $cin)
+            { Write-Host "No directory at index $idx" -ForegroundColor Red; return ___return 
+            }
+            $path = Get-Path $(if ($cin.PSProvider.Name -eq 'Registry')
+                { $cin.Name 
                 } else
-                { $cin.FullName
+                { $cin.FullName 
                 })
             $dest = if ($null -ne $subIdx)
-            { (Get-ChildItem $path -Force -ErrorAction SilentlyContinue)[$subIdx].FullName
+            { (Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue)[$subIdx].FullName 
             } else
-            { $path
+            { $path 
             }
-            ___debug " -> $dest"; Invoke-Go $dest -C:$C -A:$A -tree:$tree
+            ___debug " -> $dest"; Invoke-Go $dest -C:$C -A:$A -tree:$tree -_SplitInner:$_SplitInner
             return ___return $(if ($passthru)
-                { $dest
+                { $dest 
                 })
         }
         Write-Host "Path :  '$in'  : does not exist in this context" -ForegroundColor Red

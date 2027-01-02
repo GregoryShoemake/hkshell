@@ -724,7 +724,7 @@ function Invoke-Git ([string]$path, [string]$action = "status", [switch]$default
 }
 New-Alias -name igit -Value Invoke-Git -Scope Global -Force
 
-function Get-NvimFiles($projectPath)
+function Get-NvimFiles($projectPath) 
 {
     ___start Get-NvimFiles
     ___debug "projectPath:$projectPath"
@@ -752,6 +752,38 @@ function Get-NvimFiles($projectPath)
     ___end
 }
 
+<#
+.SYNOPSIS
+Opens a file in $global:editor by path, search or last-edited record.
+
+.DESCRIPTION
+  Start-Edit <file>               Open a file
+  Start-Edit a.txt,b.txt          Pick one from a list
+  Start-Edit <name> -find         Search under the current directory
+  Start-Edit -content <text>      Search file contents
+  Start-Edit <name> -find -quick  Open the first match
+  Start-Edit -last                Reopen the last file (project first, else global)
+  Start-Edit <file> -leftSplit    Resolve from the left pane (or -rightSplit)
+
+.PARAMETER item
+File, path or array of choices.
+.PARAMETER find
+Search by name.
+.PARAMETER content
+Search by content.
+.PARAMETER quick
+Take the first search match.
+.PARAMETER last
+Reopen the last edited file.
+.PARAMETER leftSplit
+Work from the left pane.
+.PARAMETER rightSplit
+Work from the right pane.
+.PARAMETER help
+Show this manual.
+.EXAMPLE
+Start-Edit profile -find -quick
+#>
 function Start-Edit
 {
     [CmdletBinding()]
@@ -766,138 +798,145 @@ function Start-Edit
         [switch]$help
     )
 
-    if ($help)
-    {
-        Get-Help $MyInvocation.MyCommand.Name -Detailed
-        return
-    }
-
     ___start Start-Edit
-    ___debug "item:$item find:$find content:$content quick:$quick last:$last"
-
-    if($item -is [System.Array])
-    {
-        $i = __choose_item $item -prop $null
-        return ___return $(Start-Edit $item[$i])
+    if ($help)
+    { return ___return (Get-Help Start-Edit -Full) 
     }
+    ___debug "item:$item find:$find content:$content quick:$quick last:$last"
 
     $pop = $false
     try
     {
-        if ($leftSplit -and $global:PWDLeftSplit)
-        { Push-Location -LiteralPath $global:PWDLeftSplit; $pop = $true 
-        } elseif ($rightSplit -and $global:PWDRightSplit)
-        { Push-Location -LiteralPath $global:PWDRightSplit; $pop = $true 
+        if ($item -is [array])
+        {
+            $i = __choose_item $item -prop $null
+            $PSBoundParameters['item'] = $item[$i]
+            Start-Edit @PSBoundParameters
+            return ___return
+        }
+
+        $pane = if ($leftSplit)
+        { $global:PWDLeftSplit 
+        } elseif ($rightSplit)
+        { $global:PWDRightSplit 
+        }
+        if ($pane)
+        { Push-Location -LiteralPath $pane -ErrorAction Stop; $pop = $true 
         }
 
         if ($last)
         {
-            $lastTarget = if ($null -ne $global:project)
+            $target = if ($null -ne $global:project)
             { $global:project['LastFile'] 
             } else
             { $global:_last_edit_ 
             }
-            if ([string]::IsNullOrWhiteSpace($lastTarget))
+            ___debug "last:$target"
+            if ($target -isnot [string] -or [string]::IsNullOrWhiteSpace($target) -or
+                -not (Test-Path -LiteralPath $target -PathType Leaf))
             {
-                Write-Host "No previous file recorded." -ForegroundColor Yellow
-                return
+                Write-Host "No usable previous file: '$target'" -ForegroundColor Yellow
+                return ___return
             }
-            if($lastTarget -isnot [string])
-            {
-                return ___return @("invalid input", $lastTarget)
-            }
-            return ___return (Start-Edit -item $lastTarget)
+            $item = Get-Item -LiteralPath $target -Force
+            $find = $false
+            $content = ''
         }
 
         $path = $null
-        $hasContentSearch = -not [string]::IsNullOrWhiteSpace($content)
+        $hasContent = -not [string]::IsNullOrWhiteSpace($content)
 
-        if ($find -or $hasContentSearch)
+        if ($find -or $hasContent)
         {
-            $queryParams = @{ path = (Get-Location).ProviderPath }
-            if ($null -ne $item -and -not [string]::IsNullOrWhiteSpace([string]$item))
-            { $queryParams['name'] = [string]$item 
+            $query = @{ path = (Get-Location).ProviderPath }
+            if (-not [string]::IsNullOrWhiteSpace([string]$item))
+            { $query.name = [string]$item 
             }
-            if ($hasContentSearch)
-            { $queryParams['content'] = $content 
+            if ($hasContent)
+            { $query.content = $content 
             }
 
-            $matchedFiles = @(Invoke-Query @queryParams | Where-Object { -not $_.PSIsContainer })
-            if ($matchedFiles.Count -eq 0)
+            $found = @(Invoke-Query @query | Where-Object { -not $_.PSIsContainer })
+            if (-not $found.Count)
             {
-                Write-Host "No files matched criteria (name: '$item', content: '$content')." -ForegroundColor Yellow
-                return
+                Write-Host "No files matched (name: '$item', content: '$content')." -ForegroundColor Yellow
+                return ___return
             }
-            $selected = if ($matchedFiles.Count -eq 1 -or $quick)
-            { $matchedFiles[0] 
+            $selected = if ($found.Count -eq 1 -or $quick)
+            { $found[0] 
             } else
-            { $matchedFiles[(__choose_item $matchedFiles -property FullName -substringLeft)] 
+            { $found[(__choose_item $found -property FullName -substringLeft)] 
             }
             if ($null -eq $selected)
-            { return 
+            { return ___return 
             }
             $path = Get-Path $selected -dos:($selected.FullName -match ' ')
         } elseif ($null -ne $item)
         {
-            $rawFullName = if ($item -is [System.IO.FileSystemInfo])
+            $full = if ($item -is [IO.FileSystemInfo])
             { $item.FullName 
             } else
             { [string]$item 
             }
-            $path = Get-Path $item -dos:($rawFullName -match ' ')
+            $path = Get-Path $item -dos:($full -match ' ')
         }
 
         if ([string]::IsNullOrWhiteSpace($path))
         {
             Write-Host "No target file specified." -ForegroundColor Yellow
-            return
+            return ___return
         }
 
-        $normalizedPath = if ($path -notmatch '([a-zA-Z]:[/\\]|//.+?/|\\\\.+?\\|^[/\\])')
+        $normalized = if ($path -notmatch '^([a-zA-Z]:[/\\]|[/\\])')
         {
-            Join-Path -Path (Get-Location).ProviderPath -ChildPath $path
+            Join-Path (Get-Location).ProviderPath $path
         } else
         { $path 
         }
 
         if ($null -ne $global:project)
-        { $global:project['LastFile'] = $normalizedPath 
+        { $global:project['LastFile'] = $normalized 
         } else
-        { $global:_last_edit_ = $normalizedPath 
+        { $global:_last_edit_ = $normalized 
         }
 
         ___debug "opening .$path. with .$($global:editor)."
         & $global:editor $path
 
+        ___debug "editor closed; reading recent files"
         $projectPath = if ($null -ne $global:project)
         { $global:project['Path'] 
-        } else
-        { $null 
         }
-        $files = Get-NvimFiles $projectPath
-        if ($files.Count -gt 0)
+        $files = @(Get-NvimFiles $projectPath |
+                ForEach-Object { if ($_ -is [IO.FileSystemInfo])
+                    { $_.FullName 
+                    } else
+                    { "$_" 
+                    } } |
+                Where-Object { $_ -and $_ -notmatch '^\w{2,}://' })
+
+        if ($files.Count)
         {
-            $last_ = $files[0]
             if ($null -ne $global:project)
             {
-                if ($last_ -ne $global:project['LastFile'])
-                { $global:project['LastFile'] = $last_ 
-                }
+                $global:project['LastFile'] = $files[0]
                 $global:project['RecentFiles'] = $files
             } else
             {
-                if ($last_ -ne $global:_last_edit_)
-                { $global:_last_edit_ = $last_ 
-                }
+                $global:_last_edit_ = $files[0]
                 $global:_recent_files = $files
             }
         }
+        return ___return
+    } catch
+    {
+        ___end
+        throw
     } finally
     {
         if ($pop)
         { Pop-Location 
         }
-        ___end
     }
 }
 New-Alias -Name ed -Value Start-Edit -Scope Global -Force -ErrorAction SilentlyContinue
