@@ -1045,31 +1045,201 @@ function Set-Environment ([string]$variable,[string]$value,[string]$scope = 'Mac
     return ___return $([System.Environment]::SetEnvironmentVariable($variable,$value, $scope))
 }
 
-function Invoke-RemoveItem ($target)
+<#
+.SYNOPSIS
+    Safely removes files, directories, symlinks, or indexed items with confirmation and tracing.
+
+.DESCRIPTION
+    Invoke-RemoveItem (aliased as `rem`) accepts single values, arrays, or pipeline input
+    (strings, paths, indices, or FileSystemInfo objects with FullName/Path/LiteralPath).
+    When given no target ($null), it queues the current directory's children in reverse
+    index order. Numeric indices are processed descending, while non-numeric targets are
+    reversed to preserve prior batch semantics.
+
+    Each resolved item is checked via Get-Path -IgnoreSymlink and Get-Item -Force,
+    prompted for confirmation unless -NoConfirm is supplied, and deleted with
+    Remove-Item -Force -Recurse under ShouldProcess (-WhatIf / -Confirm support).
+    Tracing hooks (___start, ___debug, ___end) record execution flow.
+
+.PARAMETER Target
+    Path string, numeric index, array, or piped object/FileSystemInfo to remove.
+
+.PARAMETER NoConfirm
+    Skips the interactive Read-Host confirmation prompt.
+
+.PARAMETER help
+    Outputs this comment-based manual text and exits without removing anything.
+
+.EXAMPLE
+    rem 0
+    Removes item at index 0 after confirmation.
+
+.EXAMPLE
+    Get-ChildItem .\temp* | rem -NoConfirm
+    Pipes matching items directly into removal without prompting.
+
+.EXAMPLE
+    rem -help
+    Prints the full manual text.
+#>
+function Invoke-RemoveItem
 {
-    if($null -eq $target)
-    { 
-        $count = $(Get-ChildItem "$pwd").Count - 1
-        return Invoke-RemoveItem @(0..$count)
-    }
-    if($target -is [System.Array])
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+    param (
+        [Parameter(Position = 0, ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('FullName', 'Path', 'LiteralPath')]
+        $Target,
+        [switch]$NoConfirm,
+        [switch]$help
+    )
+
+    begin
     {
-        return $target | Sort-Object -Descending | ForEach-Object { rem $_ } 
+        ___start Invoke-RemoveItem
+        foreach ($k in 'Target','NoConfirm','help')
+        { ___debug "initial:${k}:$(Get-Variable $k -ValueOnly)" 
+        }
+
+        if ($help)
+        {
+            $ast = $MyInvocation.MyCommand.ScriptBlock.Ast
+            $doc = $ast.Extent.Text -replace '(?s)^.*?<#(.*?)#>\s*function\s+Invoke-RemoveItem.*$', '$1'
+            if ($doc -eq $ast.Extent.Text)
+            {
+                $doc = (Get-Help Invoke-RemoveItem -Full | Out-String).Trim()
+            } else
+            {
+                $doc = ($doc -split "`r?`n" | ForEach-Object { $_ -replace '^\s{0,4}', '' }) -join "`n"
+                $doc = $doc.Trim()
+            }
+            Write-Output $doc
+            ___end
+            return
+        }
+
+        $queue = [System.Collections.Generic.List[object]]::new()
     }
 
-    $path = Get-Path $target -IgnoreSymlink
-    if($null -eq $path)
-    { return 
-    }
-    $item = Get-Item -Path $path -Force
-    if($null -eq $item)
-    { return 
-    }
-    If( ( Read-Host "Remove $(if(Test-IsSymLink $item) {"Symlink"} elseif($item.PSIsContainer){ "Directory" } else { "File" }): $path ?" ) -match "^(yes|y)$" )
+    process
     {
-        Remove-Item $path -Force -Recurse
+        if ($help)
+        { return 
+        }
+        ___debug "process:Target:$Target"
+        if ($null -eq $Target)
+        {
+            $children = @(Get-ChildItem -LiteralPath $PWD -Force -ErrorAction SilentlyContinue)
+            if ($children.Count -gt 0)
+            {
+                foreach ($idx in ($children.Count - 1)..0)
+                { $queue.Add($idx) 
+                }
+            }
+            return
+        }
+
+        if ($Target -is [System.Array])
+        {
+            foreach ($entry in $Target)
+            { $queue.Add($entry) 
+            }
+        } else
+        {
+            $queue.Add($Target)
+        }
+    }
+
+    end
+    {
+        if ($help)
+        { return 
+        }
+        if ($queue.Count -eq 0)
+        { ___debug "queue empty"; ___end; return 
+        }
+
+        # Preserve descending order for numeric indices; keep objects/strings in reverse pipeline order without re-sorting mixed types fatally
+        $numeric = @($queue | Where-Object { $_ -is [int] -or $_ -is [long] } | Sort-Object -Descending)
+        $other   = @($queue | Where-Object { $_ -isnot [int] -and $_ -isnot [long] })
+        [array]::Reverse($other)
+        $ordered = @($numeric + $other)
+        ___debug "ordered count:$($ordered.Count)"
+
+        foreach ($entry in $ordered)
+        {
+            if ($null -eq $entry)
+            { continue 
+            }
+
+            $rawTarget = if ($entry -is [System.IO.FileSystemInfo])
+            { $entry.FullName 
+            } else
+            { $entry 
+            }
+            ___debug "entry:$entry rawTarget:$rawTarget"
+
+            $path = try
+            {
+                Get-Path $rawTarget -IgnoreSymlink
+            } catch
+            {
+                Write-Warning "Failed to resolve path for '$rawTarget': $_"
+                continue
+            }
+            if ($null -eq $path)
+            { ___debug "resolved null path for:$rawTarget"; continue 
+            }
+
+            $item = try
+            {
+                Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            } catch
+            {
+                Write-Warning "Item not found or inaccessible: '$path' ($_)"
+                continue
+            }
+
+            $kind = if (Test-IsSymLink $item)
+            { 'Symlink' 
+            } elseif ($item.PSIsContainer)
+            { 'Directory' 
+            } else
+            { 'File' 
+            }
+
+            if (-not $NoConfirm)
+            {
+                $prompt = Read-Host "Remove ${kind}: $path ?"
+                if ($prompt -notmatch '^(yes|y)$')
+                { ___debug "skipped by prompt:$path"; continue 
+                }
+            }
+
+            $targetForRemove = if ($item.PSProvider.Name -eq 'FileSystem')
+            { $item.FullName 
+            } else
+            { $path 
+            }
+            if ($PSCmdlet.ShouldProcess($targetForRemove, "Remove $kind"))
+            {
+                try
+                {
+                    Remove-Item -LiteralPath $targetForRemove -Force -Recurse -ErrorAction Stop
+                    ___debug "removed:$targetForRemove"
+                } catch [System.UnauthorizedAccessException]
+                {
+                    Write-Error "Access denied removing '$targetForRemove': $_"
+                } catch
+                {
+                    Write-Error "Failed to remove '$targetForRemove': $_"
+                }
+            }
+        }
+        ___end
     }
 }
+
+# Re-assert alias in case profile load order or built-in alias shadowing interferes
 New-Alias -Name rem -Value Invoke-RemoveItem -Scope Global -Force -ErrorAction SilentlyContinue
 
 function Invoke-Compress ( $files, [string]$destination, [string]$level = "Fastest")
