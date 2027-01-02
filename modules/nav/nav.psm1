@@ -861,6 +861,7 @@ function Invoke-Go
     if ($null -ne $Until)
     {
         $dirs = Get-ChildItem -Force -Recurse (Get-Location) -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer }
+        $dirs = $dirs | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)([\\/]|$)' }
         $res = @($dirs | Where-Object { $_.Name -eq $Until })
         if (-not $res.Count)
         { $res = @($dirs | Where-Object { $_.Name -match $Until }) 
@@ -872,7 +873,30 @@ function Invoke-Go
         {
             Write-Host "Multiple matches for $Until" -ForegroundColor Yellow
             Format-ChildItem $res -tree:$tree | Out-Host
-            $res = @($res[[int](Read-Host 'Input index of desired directory')])
+            $pick = Read-Host 'Input index of desired directory'
+            if ($pick -notmatch '^(\d+|f)([a-z]+)?$')
+            {
+                Write-Host "Invalid index: $pick" -ForegroundColor Red
+                return ___return
+            }
+            $idx = if ($Matches[1] -eq 'f')
+            { 0 
+            } else
+            { [int]$Matches[1] 
+            }
+            $sub = $Matches[2]
+            $target = $res[$idx]
+            if ($target -and $sub)
+            {
+                $children = @(Get-ChildItem -LiteralPath $target.FullName -Force)
+                $target = $children[[int](n_convert_index $sub)]
+            }
+            if (-not $target.PSIsContainer)
+            {
+                Write-Host "No directory at: $pick" -ForegroundColor Red
+                return ___return
+            }
+            $res = @($target)
         }
         $dest = $res[0].FullName; ___debug " -> $dest"
         Invoke-Go $dest -A:$A -C:$C -tree:$tree -_SplitInner:$_SplitInner
