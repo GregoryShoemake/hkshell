@@ -748,6 +748,15 @@ function Invoke-Go
         }
     }
 
+    $token = '^(\.\.|\.[<>^][.<>^0-9]*)$'
+    if ("$LeftSplit" -match $token)
+    {
+        $in = $LeftSplit; $LeftSplit = $null; $Focus = 'l'
+    } elseif ("$RightSplit" -match $token)
+    {
+        $in = $RightSplit; $RightSplit = $null; $Focus = 'r'
+    }
+
     $splitChanged = $false
     if ($null -ne $LeftSplit)
     {
