@@ -5,65 +5,162 @@ if(!(Test-Path $userDir))
 
 importhks paths -force | Out-Null
 
-function Import-Shortcuts ($confPath = "")
+<#
+.SYNOPSIS
+Parses shortcut lines into Path, IsGlobal and Source objects.
+.DESCRIPTION
+Skips blank and # lines. Mark globals with a leading [g] or [global], or a trailing #global.
+#>
+function ConvertFrom-ShortcutLines
 {
-    ___start Import-Shortcuts
-    ___debug "init:confPath:$confPath"
-    if($confPath -eq "")
-    { $confPath = "$userDir/nav.shortcuts.conf"
+    [CmdletBinding()]
+    param([string[]]$Lines, [string]$Source = '', [switch]$Help)
+    ___start ConvertFrom-ShortcutLines
+    if ($Help)
+    { return ___return (Get-Help ConvertFrom-ShortcutLines -Full) 
     }
-    if(!(Test-Path $confPath))
-    { $null = New-Item $confPath -ItemType File -Force
+
+    $entries = [Collections.Generic.List[pscustomobject]]::new()
+    foreach ($line in $Lines)
+    {
+        if ([string]::IsNullOrWhiteSpace($line))
+        { continue 
+        }
+        $path = $line.Trim()
+        if ($path.StartsWith('#'))
+        { continue 
+        }
+
+        $isGlobal = $false
+        if ($path -match '\s#global\b')
+        {
+            $isGlobal = $true
+            $path = ($path -replace '\s+#global\b.*$', '').Trim()
+        }
+        if ($path -match '^\[(?:g|global)\]\s*(.+)$')
+        {
+            $isGlobal = $true
+            $path = $Matches[1].Trim()
+        }
+        $entries.Add([pscustomobject]@{ Path = $path; IsGlobal = $isGlobal; Source = $Source })
     }
-    $global:shortcuts = Get-Content $confPath
-    $null = $global:shortcuts
-    ___end
+    return ___return $entries.ToArray()
 }
+
+<#
+.SYNOPSIS
+Loads shortcuts into $global:shortcuts.
+.DESCRIPTION
+  Import-Shortcuts                          General shortcuts
+  Import-Shortcuts <conf> -IncludeGlobal    Project plus global shortcuts
+#>
+function Import-Shortcuts
+{
+    [CmdletBinding()]
+    param([string]$confPath = '', [switch]$IncludeGlobal, [switch]$Help)
+    ___start Import-Shortcuts
+    if ($Help)
+    { return ___return (Get-Help Import-Shortcuts -Full) 
+    }
+    ___debug "confPath:$confPath IncludeGlobal:$IncludeGlobal"
+
+    $generalPath = Join-Path $userDir 'nav.shortcuts.conf'
+    if (-not (Test-Path -LiteralPath $generalPath))
+    { $null = New-Item -Path $generalPath -ItemType File -Force 
+    }
+    $general = @(ConvertFrom-ShortcutLines (Get-Content -LiteralPath $generalPath) $generalPath)
+
+    $global:generalShortcuts = @($general | ForEach-Object Path)
+    $global:globalShortcuts = @($general | Where-Object IsGlobal | ForEach-Object Path)
+    $entries = $general
+
+    if ($confPath -and $confPath -ne $generalPath)
+    {
+        if (-not (Test-Path -LiteralPath $confPath))
+        { $null = New-Item -Path $confPath -ItemType File -Force 
+        }
+        $candidates = @(
+            if ($IncludeGlobal)
+            { $general | Where-Object IsGlobal 
+            }
+            ConvertFrom-ShortcutLines (Get-Content -LiteralPath $confPath) $confPath
+        )
+        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $entries = @($candidates | Where-Object { $seen.Add($_.Path) })
+    }
+
+    $global:shortcutEntries = $entries
+    $global:shortcuts = @($entries | ForEach-Object Path)
+    ___debug "loaded:$($global:shortcuts.Count)"
+    return ___return
+}
+
 Import-Shortcuts
 
-function Add-Shortcut ([string]$shortcut, [string]$confPath = "")
+<#
+.SYNOPSIS
+Adds a shortcut to the project list, or the general list.
+.DESCRIPTION
+  Add-Shortcut .              Add the current directory
+  Add-Shortcut <path> -Global Add to general, visible in all projects
+#>
+function Add-Shortcut
 {
+    [CmdletBinding()]
+    param([string]$shortcut, [string]$confPath = '', [switch]$Global, [switch]$Help)
     ___start Add-Shortcut
-    ___debug "init:shortcut:$shortcut"
-    ___debug "init:confPath:$confPath"
+    if ($Help)
+    { return ___return (Get-Help Add-Shortcut -Full) 
+    }
+    ___debug "shortcut:$shortcut confPath:$confPath Global:$Global"
 
-    if($null -ne $global:project)
+    $generalPath = Join-Path $userDir 'nav.shortcuts.conf'
+    if (-not $confPath)
     {
-        $confPath = "$($global:project.Path)/shortcuts.conf"
-        ___debug "mod:confPath:$confPath"
-    } elseif($confPath -eq "")
-    {
-        $confPath = "$userDir/nav.shortcuts.conf"
-        ___debug "mod:confPath:$confPath"
+        $confPath = if ($Global -or $null -eq $global:project)
+        { $generalPath 
+        } else
+        { Join-Path $global:project.Path 'shortcuts.conf' 
+        }
     }
 
-
-    if($shortcut -eq "")
-    {
-        $shortcut = Read-Host "Input new shortcut"
-        ___debug "mod:shortcut:$shortcut"
-    } elseif ($shortcut -eq ".")
-    {
-        $shortcut = "$pwd"
-        ___debug "mod:shortcut:$shortcut"
+    if (-not $shortcut)
+    { $shortcut = Read-Host 'Input new shortcut' 
+    }
+    if ($shortcut -eq '.')
+    { $shortcut = "$PWD" 
     }
 
-
-    $test = Get-Path $shortcut
-
-
-    if(!(Test-Path $test))
-    {
-        Write-Host "!_Shortcut Path Is Invalid: $shortcut :_____!`n`n$_`n" -ForegroundColor Red
-        ___end
-        return
+    $test = try
+    { Get-Path $shortcut 
+    } catch
+    { $null 
     }
-    Add-Content -Path $confPath -Value $shortcut
-    Import-Shortcuts $confPath
-    Get-Shortcuts
-    ___end
+    if (-not $test -or -not (Test-Path -LiteralPath $test))
+    {
+        Write-Host "Invalid shortcut path: $shortcut" -ForegroundColor Red
+        return ___return
+    }
+
+    $line = if ($Global -and $confPath -eq $generalPath)
+    { "$test #global" 
+    } else
+    { "$test" 
+    }
+    Add-Content -LiteralPath $confPath -Value $line
+
+    if ($global:project)
+    {
+        Import-Shortcuts (Join-Path $global:project.Path 'shortcuts.conf') -IncludeGlobal
+    } else
+    { Import-Shortcuts 
+    }
+
+    if (Get-Command Get-Shortcuts -ErrorAction SilentlyContinue)
+    { Get-Shortcuts | Out-Host 
+    }
+    return ___return
 }
-
 $global:hidden_or_system = [System.IO.FileAttributes]::Hidden -bor [System.IO.FileAttributes]::System
 
 function Test-Access($Path)

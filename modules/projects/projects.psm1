@@ -318,9 +318,22 @@ function Set-TabColor
 } 
 New-Alias -Name stc -Value Set-TabColor -Scope Global -Force -ErrorAction SilentlyContinue
 
-function Start-Project ([string]$name)
+<#
+.SYNOPSIS
+Opens a project: config, directory, shortcuts and run loop.
+.DESCRIPTION
+  Start-Project               Pick from a list
+  Start-Project <name>/<sub>  Open a project or subproject
+  Start-Project last          Reopen the last project
+#>
+function Start-Project
 {
+    [CmdletBinding()]
+    param([string]$name, [switch]$Help)
     ___start Start-Project
+    if ($Help)
+    { return ___return (Get-Help Start-Project -Full) 
+    }
     $name = $name -replace '\\', '/'
     ___debug "name:$name"
 
@@ -329,38 +342,29 @@ function Start-Project ([string]$name)
         $projects = @(Get-ChildItem -LiteralPath $global:projectsPath -ErrorAction SilentlyContinue)
         $pick = __choose_item $projects
         if ($null -eq $pick -or $pick -lt 0 -or $pick -ge $projects.Count)
-        { return ___return $pick
+        { return ___return $pick 
         }
         $name = $projects[$pick].Name
     }
 
-    if ($name -eq "last")
+    if ($name -eq 'last')
     {
         $null = importhks persist
-        return ___return (Start-Project (persist project))
+        Start-Project (persist project)
+        return ___return
     }
 
     Invoke-Persist -> user
-    $subName = $null
-    $baseName = $name
-    if ($name -match '/')
-    {
-        $split = $name -split '/', 2
-        $baseName = $split[0]
-        $subName = $split[1]
-        ___debug "baseName:$baseName subName:$subName"
-    }
+    $baseName, $subName = $name -split '/', 2
 
     $projDir = Join-Path $global:projectsPath $baseName
     if (-not (Test-Path -LiteralPath $projDir))
     {
-        ___debug "Project $baseName not found"
         if (__choice "Project $baseName not found, create project in $($global:projectsPath)?")
         {
             New-Project $baseName
         } else
-        {
-            Write-Host "Project $baseName does not exist" -ForegroundColor Yellow
+        { Write-Host "Project $baseName does not exist" -ForegroundColor Yellow 
         }
         return ___return
     }
@@ -370,14 +374,14 @@ function Start-Project ([string]$name)
     } else
     { $projDir 
     }
-    $cfgPath = Join-Path $targetDir "project.cfg"
+    $cfgPath = Join-Path $targetDir 'project.cfg'
     if (-not (Test-Path -LiteralPath $cfgPath))
-    {
-        $cfgPath = Join-Path $projDir "project.cfg"
+    { $cfgPath = Join-Path $projDir 'project.cfg' 
     }
     if (-not (Test-Path -LiteralPath $cfgPath))
     {
-        return ___return (New-Project $name)
+        New-Project $name
+        return ___return
     }
 
     $null = importhks nav
@@ -393,49 +397,40 @@ function Start-Project ([string]$name)
     } else
     { ':' 
     }
-    $ENV:PATH = "$($ENV:PATH)$pathDelim$targetDir"
+    $env:PATH = "$env:PATH$pathDelim$targetDir"
 
-    $startDir = if ($global:project['LastDirectory'] -and (Test-Path -LiteralPath $global:project['LastDirectory']))
-    {
-        $global:project['LastDirectory']
-    } else
-    {
-        $global:project['Path']
+    $startDir = $global:project['LastDirectory']
+    if (-not $startDir -or -not (Test-Path -LiteralPath $startDir))
+    { $startDir = $global:project['Path'] 
     }
 
     try
-    {
-        Invoke-Go $startDir -ErrorAction Stop
+    { Invoke-Go $startDir -ErrorAction Stop 
     } catch
     {
-        Write-Host "!!Failed to enter project directory`n`n$_`n" -ForegroundColor Red -BackgroundColor DarkGray
+        Write-Host "Failed to enter project directory`n$_" -ForegroundColor Red
         return ___return
     }
+
+    # Load before the editor so shortcuts match the new project
+    Import-Shortcuts (Join-Path $global:project['Path'] 'shortcuts.conf') -IncludeGlobal
 
     if (-not $subName -and $global:project['LastFile'] -and (__choice "Open last file [$($global:project['LastFile'])]"))
     {
         Start-Edit $global:project['LastFile']
     }
 
-    $prjpth = ([string]$global:project['Path']) -replace '\\', '/'
-    $loopScript = Join-Path $prjpth "project.ps1"
-    if ((Test-Path -LiteralPath $loopScript) -and ($global:project['RunLoop'] -eq 'True'))
+    $loopScript = Join-Path $global:project['Path'] 'project.ps1'
+    if ((Test-Path -LiteralPath $loopScript) -and $global:project['RunLoop'] -eq 'True')
     {
-        ___debug "running project loop script"
         $script:projectLoop = Start-Process pwsh -WindowStyle Hidden -ArgumentList "-noprofile -file `"$loopScript`"" -PassThru
-    }
-
-    $shortcutConf = Get-Path (Join-Path $global:project['Path'] "shortcuts.conf")
-    if ($shortcutConf)
-    { Import-Shortcuts -confPath $shortcutConf 
     }
 
     $Host.UI.RawUI.WindowTitle = "$($global:project['Name'])"
     if ($global:project['TabColor'])
-    {
-        Set-TabColor -Color $global:project['TabColor']
+    { Set-TabColor -Color $global:project['TabColor'] 
     }
-    ___end
+    return ___return
 }
 New-Alias -name sprj -value Start-Project -Scope Global -Force
 
